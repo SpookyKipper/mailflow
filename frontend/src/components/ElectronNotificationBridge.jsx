@@ -192,17 +192,19 @@ export default function ElectronNotificationBridge() {
 
       const folder = payload.folder || 'INBOX';
       const message = getPayloadMessage(payload);
-      const state = useStore.getState();
 
       setSearchQuery('');
       if (payload.accountId) {
         setSelectedAccount(payload.accountId, folder);
       }
 
-      if (message && !state.messages.some((item) => item.id === message.id)) {
-        useStore.setState((current) => ({
-          messages: [{ ...message, account_id: message.account_id || payload.accountId }, ...current.messages],
-        }));
+      // Park the message the notification names, after the switch above (which empties
+      // threadMessages), the way a deep link does in MailApp. That switch reloads the list, and
+      // the page that lands replaces `messages` wholesale, so a message filed elsewhere, in
+      // another category or past the first page left the pane with nothing to resolve and it
+      // fell back to "Select a message to read".
+      if (message) {
+        useStore.getState().setThreadMessages(`__dl_${message.id}`, [{ ...message, account_id: message.account_id || payload.accountId }]);
       }
 
       window.dispatchEvent(new CustomEvent('mailflow:refresh'));
