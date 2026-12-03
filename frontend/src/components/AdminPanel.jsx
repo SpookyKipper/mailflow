@@ -762,7 +762,18 @@ function AccountsTab() {
   const [addStep, setAddStep] = useState({ step: 'choose' }); // { step: 'choose' } | { step: 'form', preset, email } | { step: 'microsoft', mode }
   const [msStatus, setMsStatus] = useState(null); // GET /api/integrations/status's microsoft entry
   const [googleStatus, setGoogleStatus] = useState(null); // ...and its google entry
+  // GET /api/accounts/backfill-policy: { automatic, days }. Null until it arrives, so the button
+  // never flashes up on an install that backfills on its own.
+  const [backfillPolicy, setBackfillPolicy] = useState(null);
   const startAdd = () => { setAddStep({ step: 'choose' }); setSubview('add'); };
+
+  useEffect(() => {
+    let cancelled = false;
+    api.getBackfillPolicy()
+      .then(d => { if (!cancelled) setBackfillPolicy(d || null); })
+      .catch(() => { if (!cancelled) setBackfillPolicy(null); });
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     if (subview !== 'add') return undefined;
@@ -885,6 +896,16 @@ function AccountsTab() {
       await api.reindexAccount(id);
     } catch (err) {
       addNotification({ type: 'error', title: t('admin.accounts.reindexError'), body: err.message });
+    }
+  };
+
+  // The same walk of every folder as a reindex. It matters on its own because DISABLE_AUTO_BACKFILL
+  // stops MailFlow filling older mail in unprompted, so this button is the only way to ask for it.
+  const handleBackfill = async (id) => {
+    try {
+      await api.reindexAccount(id);
+    } catch (err) {
+      addNotification({ type: 'error', title: t('admin.accounts.backfillError'), body: err.message });
     }
   };
 
@@ -1429,6 +1450,19 @@ function AccountsTab() {
                   <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
                 </svg>
               </IconBtn>
+              {backfillPolicy?.automatic === false && (
+                <IconBtn
+                  onClick={() => handleBackfill(account.id)}
+                  title={backfillPolicy.days
+                    ? t('admin.accounts.backfillWindow', { days: backfillPolicy.days })
+                    : t('admin.accounts.backfillNow')}
+                  disabled={!!backfillProgress[account.id]}
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/>
+                  </svg>
+                </IconBtn>
+              )}
               <IconBtn onClick={() => handleDelete(account.id)} title={t('common.remove')} danger>
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <polyline points="3 6 5 6 21 6"/>

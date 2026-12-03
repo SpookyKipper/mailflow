@@ -32,6 +32,7 @@ import { truncateFilename } from '../utils/contentDisposition.js';
 import { BLOCK, WARN } from './attachmentExtensions.js';
 import { randomBytes, randomUUID } from 'crypto';
 import { PROVIDERS, providerProfile } from './providers.js';
+import { autoBackfillDisabled, backfillSearch, backfillSince } from './backfillPolicy.js';
 export { PROVIDERS, providerProfile };
 
 
@@ -3945,6 +3946,10 @@ export class ImapManager {
   }
 
   async _shouldAutoBackfillOnConnect(account) {
+    // DISABLE_AUTO_BACKFILL: the operator asked for no backfill nobody requested, so a connect
+    // (startup, reconnect, a WebSocket arriving) fills in nothing. The account's Backfill button
+    // in Settings › Email accounts is the way in.
+    if (autoBackfillDisabled()) return false;
     const profile = providerProfile(account);
     if (profile.autoBackfillExistingOnConnect !== false) return true;
     const existing = await query('SELECT 1 FROM messages WHERE account_id = $1 LIMIT 1', [account.id]);
@@ -4709,7 +4714,19 @@ export class ImapManager {
           // the check finds them missing, the backfill asks and gets nothing, and the next
           // check finds them missing again. Observed on iCloud, 35 cycles in five hours.
           const suppressed = await suppressedUids(account.id, path, observed.uidValidity);
-          missing = hasRealGap(server, local, suppressed);
+          // Mail older than BACKFILL_DAYS is deliberately never fetched, so it is not a gap and
+          // must not be reported as one: the backfill that answered it could not close it either,
+          // and the two would loop for as long as the folder existed. Ask the server which UIDs
+          // the window holds rather than narrowing the snapshot above, which the two-view check
+          // and pruning both depend on.
+          const since = backfillSince();
+          let gapScope = server;
+          if (since) {
+            const windowUids = await client.search({ since }, { uid: true });
+            if (!Array.isArray(windowUids)) throw new Error('Incomplete folder UID snapshot');
+            gapScope = new Set(windowUids);
+          }
+          missing = hasRealGap(gapScope, local, suppressed);
           // Deleting a cached row is the one irreversible thing this pass does, so it happens
           // only on a pass that held the full two-view snapshot above. A cheap pass still
           // detects and backfills gaps, which is non-destructive; it just does not prune.
@@ -4738,11 +4755,19 @@ export class ImapManager {
       })(), 60000, 'Folder integrity sync'); } finally { expired = true; }
     });
     if (missing) {
-      console.warn(`Folder integrity gap detected for account ${account.id}; scheduling UID backfill`);
-      await this._bgConnSem.acquire((account.imap_host || '').toLowerCase());
-      try { await this.backfillMessages(account, path); }
-      finally { this._bgConnSem.release((account.imap_host || '').toLowerCase()); }
-      // Backfill is best-effort; only a subsequent verified membership pass can checkpoint it.
+      if (autoBackfillDisabled()) {
+        // No backfill nobody asked for, but not in silence either: a gap that stays open is mail
+        // the user cannot see, and the only repair now is the account's Backfill button. The
+        // pass retries on its own backoff, so this repeats at most a few times an hour, and only
+        // while the gap lasts.
+        console.warn(`Folder integrity gap in ${logAccount(account)}/${path}: not backfilling, DISABLE_AUTO_BACKFILL is on — use the account's Backfill button in Settings › Email accounts`);
+      } else {
+        console.warn(`Folder integrity gap detected for account ${account.id}; scheduling UID backfill`);
+        await this._bgConnSem.acquire((account.imap_host || '').toLowerCase());
+        try { await this.backfillMessages(account, path); }
+        finally { this._bgConnSem.release((account.imap_host || '').toLowerCase()); }
+        // Backfill is best-effort; only a subsequent verified membership pass can checkpoint it.
+      }
     }
     if (complete) {
       // Hold the flag watermark back when the scan did not cover it, so the next pass
@@ -5525,14 +5550,23 @@ export class ImapManager {
   // Backfill uses its own dedicated connection — never touches the sync connection or pool.
   //
   // Design:
-  //   1. SEARCH ALL → get every UID on the server in one command (stable; UIDs don't change
-  //      when messages are deleted, unlike sequence numbers which shift).
+  //   1. UID SEARCH ALL → get every UID on the server in one command (stable; UIDs don't change
+  //      when messages are deleted, unlike sequence numbers which shift). BACKFILL_DAYS narrows
+  //      it to a SINCE window, so a backfill only covers the tail of the mailbox.
   //   2. SELECT uid FROM messages → get UIDs we already have in DB.
   //   3. Diff → fetch only truly missing UIDs, newest-first so recent mail is available
   //      quickly even on a fresh account with tens of thousands of messages.
   //   4. For non-Gmail providers also store body_html/body_text during backfill so
   //      clicking an old email never needs a live IMAP round-trip.
-  async backfillMessages(account, folder = 'INBOX') {
+  //
+  // `manual` marks a backfill someone asked for (the account's Backfill button, a reindex of
+  // search). Everything else — connect, the folder integrity check, a UIDVALIDITY recovery — is
+  // MailFlow filling history in unprompted, which DISABLE_AUTO_BACKFILL turns off.
+  async backfillMessages(account, folder = 'INBOX', { manual = false } = {}) {
+    if (!manual && autoBackfillDisabled()) {
+      logger.debug(`Backfill skipped for ${logAccount(account)}/${folder}: DISABLE_AUTO_BACKFILL is on`);
+      return;
+    }
     const backfillKey = `${account.id}:${folder}`;
     if (this.backfillRunning.has(backfillKey)) return;
     // Backfill opens its own login per run, so it honors the secondary backoff like the
@@ -5573,12 +5607,14 @@ export class ImapManager {
     };
 
     try {
+      // The window BACKFILL_DAYS sets, or the whole mailbox when it is unset.
+      const search = backfillSearch();
       // Always diff authoritative UID membership. Cached count equality cannot prove completeness.
-      console.log(`Starting backfill for ${logAccount(account)}/${folder} (batch=${cfg.batchSize}, delay=${cfg.batchDelay}ms, fetchBody=${cfg.fetchBody})`);
+      console.log(`Starting backfill for ${logAccount(account)}/${folder} (batch=${cfg.batchSize}, delay=${cfg.batchDelay}ms, fetchBody=${cfg.fetchBody}${search.since ? `, since=${search.since.toISOString().slice(0, 10)}` : ''})`);
       await openBfClient();
 
-      // Step 1 — ask the server for every UID in the mailbox.
-      // UID SEARCH ALL is a single lightweight command that returns a flat list of
+      // Step 1 — ask the server for the UIDs in the mailbox, or in the BACKFILL_DAYS window.
+      // UID SEARCH is a single lightweight command that returns a flat list of
       // integers — no message data transferred, even for 50 000-message mailboxes.
       let serverUids;
       // Captured inside the mailbox lock below: bfClient.mailbox is cleared once the lock
@@ -5597,7 +5633,7 @@ export class ImapManager {
             ).catch(() => {});
             return;
           }
-          serverUids = await bfClient.search({ all: true }, { uid: true });
+          serverUids = await bfClient.search(search, { uid: true });
 
           // UIDVALIDITY check — if this backfill connection sees a different epoch than
           // what is stored, purge stale rows so the diff below re-fetches everything.
@@ -6133,7 +6169,10 @@ export class ImapManager {
   // Runs backfillMessages for every folder: INBOX first, then all others sequentially.
   // Skips provider-specific duplicate-view folders (e.g. Gmail's All Mail, Starred, Important)
   // to avoid storing tens of thousands of duplicate message rows.
-  async backfillAllFolders(account) {
+  //
+  // `manual` is passed straight through, and is what makes a walk someone asked for work while
+  // DISABLE_AUTO_BACKFILL is on (see backfillMessages).
+  async backfillAllFolders(account, { manual = false } = {}) {
     if (this.backfillAllRunning.has(account.id)) return;
     this.backfillAllRunning.add(account.id);
     const host = (account.imap_host || '').toLowerCase();
@@ -6152,7 +6191,7 @@ export class ImapManager {
       const { skipFolderPatterns, skipFolderNames } = providerProfile(account);
 
       // INBOX first — highest priority, existing behaviour
-      await this.backfillMessages(account, 'INBOX');
+      await this.backfillMessages(account, 'INBOX', { manual });
 
       // Then all other known folders (discovered at connect time by syncFolders). Not one the
       // server lists as \Noselect (a parent that exists only to hold folders, as a nested label's
@@ -6167,7 +6206,7 @@ export class ImapManager {
         const pathLower = path.toLowerCase();
         if (skipFolderPatterns.some(pat => pathLower.includes(pat))) continue;
         if (skipFolderNames.includes(pathLower)) continue;
-        await this.backfillMessages(account, path).catch(err =>
+        await this.backfillMessages(account, path, { manual }).catch(err =>
           console.warn(`Backfill skipped ${logAccount(account)}/${path}: ${err.message}`)
         );
       }

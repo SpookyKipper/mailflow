@@ -1,4 +1,5 @@
 import { publicFolderCounts } from '../services/folderStatus.js';
+import { autoBackfillDisabled, backfillDays } from '../services/backfillPolicy.js';
 import { Router } from 'express';
 import { query } from '../services/db.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -550,13 +551,21 @@ router.get('/:id/folders', async (req, res) => {
   res.json(result.rows.map(row => publicFolderCounts(row, Date.now(), { selectableFolders })));
 });
 
+// Whether MailFlow backfills older mail on its own, and how far back a backfill reaches. The
+// accounts panel shows a per-account Backfill button only when the automatic one is off
+// (DISABLE_AUTO_BACKFILL), and the window (BACKFILL_DAYS) is what that button will fetch.
+router.get('/backfill-policy', (req, res) => {
+  res.json({ automatic: !autoBackfillDisabled(), days: backfillDays() });
+});
+
 router.post('/:id/reindex', async (req, res) => {
   try {
     const account = await findOwnedAccount(req.session.userId, req.params.id, { enabled: true, protocol: 'imap' });
     if (!account) return res.status(404).json({ error: 'Account not found' });
     const alreadyRunning = imapManager.backfillAllRunning.has(account.id);
     if (!alreadyRunning) {
-      imapManager.backfillAllFolders(account).catch(err =>
+      // manual: the user asked for this walk, so it runs even with DISABLE_AUTO_BACKFILL on.
+      imapManager.backfillAllFolders(account, { manual: true }).catch(err =>
         console.error(`Manual reindex error for ${account.email_address}:`, err.message)
       );
     }
