@@ -6,6 +6,7 @@ import { inboxShare, inboxMoveDelta } from '../utils/inboxBadge.js';
 import { shortcutBus } from '../utils/shortcutBus.js';
 import { canHandlePaneShortcut } from '../utils/shortcutApplicability.js';
 import { useMobile } from '../hooks/useMobile.js';
+import { useExitClose } from '../hooks/useExitClose.js';
 import { useListFirst } from '../hooks/useListFirst.js';
 import { closeOpenMessage } from '../utils/closeMessage.js';
 import { useSwipeBack } from '../hooks/useSwipeBack.js';
@@ -116,6 +117,15 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
   }, []);
 
   const paneRef = useRef(null);
+  // Backing out of an open message slides the pane back out to the right, the reverse of
+  // its slide-in, and only then closes the message (a phone; a phone's swipe-back does its
+  // own sliding and never comes through here).
+  const { closing: paneClosing, requestClose: requestPaneClose, handleAnimationEnd: onPaneExitEnd } = useExitClose({
+    onClose: closeOpenMessage,
+    animationName: 'mobileSlideOut',
+    elementRef: paneRef,
+    enabled: isMobile,
+  });
   const autoMarkReadTimerRef = useRef(null);
   useEffect(() => () => {
     cancelScheduledMarkRead(autoMarkReadTimerRef.current);
@@ -579,6 +589,13 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
     }, 400);
     return () => clearTimeout(timer);
   }, [body, selectedMessageId, isMobile, prefetchBody]);
+
+  // The system back button takes the same animated way out as the Back bar's button.
+  useEffect(() => {
+    if (!isMobile || !selectedMessageId) return undefined;
+    window.__mailflowMessageClose = requestPaneClose;
+    return () => { delete window.__mailflowMessageClose; };
+  }, [isMobile, selectedMessageId, requestPaneClose]);
 
   // Swiping on a phone (#229): from the left edge back to the list (hooks/useSwipeBack.js); left and
   // right for the next and previous message is the SwipePager around the content below.
@@ -1317,10 +1334,11 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
   return (
     <div
       ref={paneRef}
+      onAnimationEnd={onPaneExitEnd}
       style={{
         flex: 1, display: 'flex', flexDirection: 'column',
         overflow: 'hidden', background: 'var(--bg-primary)',
-        animation: isMobile ? 'mobileSlideIn 0.22s ease' : 'none',
+        animation: paneClosing ? 'mobileSlideOut 0.22s ease forwards' : (isMobile ? 'mobileSlideIn 0.22s ease' : 'none'),
       }}
     >
       {isMobile && <style>{`@keyframes mobileSlideIn { from { transform: translateX(100%) } to { transform: translateX(0) } }`}</style>}
@@ -1337,7 +1355,7 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
           transition: 'box-shadow 0.2s ease',
         }}>
           <button
-            onClick={closeOpenMessage}
+            onClick={isMobile ? requestPaneClose : closeOpenMessage}
             style={{
               background: 'none', border: 'none', color: 'var(--accent)',
               cursor: 'pointer', display: 'flex', alignItems: 'center',

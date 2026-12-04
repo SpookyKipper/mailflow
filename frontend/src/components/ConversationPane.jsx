@@ -4,6 +4,7 @@ import { api } from '../utils/api.js';
 import { useMobile } from '../hooks/useMobile.js';
 import { useListFirst } from '../hooks/useListFirst.js';
 import { closeOpenMessage } from '../utils/closeMessage.js';
+import { useExitClose } from '../hooks/useExitClose.js';
 import { useStore } from '../store/index.js';
 import {
   normalizeConversation,
@@ -184,6 +185,21 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
   // single message (the SwipePager around the stack below).
   const paneRef = useRef(null);
   useSwipeBack({ enabled: isMobile, rootRef: paneRef, navKey: threadId, onBack: closeOpenMessage });
+  // Backing out slides the pane back out to the right, the reverse of the message pane's
+  // slide-in, and only then closes the conversation (a phone; a swipe-back slides itself).
+  const { closing: paneClosing, requestClose: requestPaneClose, handleAnimationEnd: onPaneExitEnd } = useExitClose({
+    onClose: closeOpenMessage,
+    animationName: 'mobileSlideOut',
+    elementRef: paneRef,
+    enabled: isMobile,
+  });
+
+  // The system back button takes the same animated way out as the Back bar's button.
+  useEffect(() => {
+    if (!isMobile) return undefined;
+    window.__mailflowMessageClose = requestPaneClose;
+    return () => { delete window.__mailflowMessageClose; };
+  }, [isMobile, requestPaneClose]);
   // Read so a new row in the list (or a search) refreshes the peeks either side.
   useStore(s => s.messages);
   useStore(s => s.searchResults);
@@ -277,7 +293,10 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
 
   // Every branch that returns from here fills the reading area, for the same flex reason
   // as the stack below: a bare div would collapse to the width of its own text.
-  const fill = { flex: 1, minWidth: 0, height: '100%', background: 'var(--bg-primary)' };
+  const fill = {
+    flex: 1, minWidth: 0, height: '100%', background: 'var(--bg-primary)',
+    animation: paneClosing ? 'mobileSlideOut 0.22s ease forwards' : 'none',
+  };
 
   // On a phone this pane replaces the message pane, and with it the only header the
   // reading area had. Without a bar of its own, the thread actions sat under the iOS
@@ -296,7 +315,7 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
       borderBottom: '1px solid var(--border-subtle)', background: 'var(--bg-secondary)', flexShrink: 0,
     }}>
       <button
-        onClick={closeOpenMessage}
+        onClick={isMobile ? requestPaneClose : closeOpenMessage}
         style={{
           background: 'none', border: 'none', color: 'var(--accent)',
           cursor: 'pointer', display: 'flex', alignItems: 'center',
@@ -320,14 +339,14 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
   );
 
   if (error) return (
-    <div ref={paneRef} style={fill}>
+    <div ref={paneRef} style={fill} onAnimationEnd={onPaneExitEnd}>
       {mobileBackBar}
       <div style={{ padding: 16, color: 'var(--red, #e03131)' }}>{error}</div>
     </div>
   );
   if (loading && !messages.length) {
     return (
-      <div ref={paneRef} style={fill}>
+      <div ref={paneRef} style={fill} onAnimationEnd={onPaneExitEnd}>
         {mobileBackBar}
         <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div className="skeleton-line" style={{ height: 13, width: '48%', borderRadius: 4 }} />
@@ -339,7 +358,7 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
   if (!messages.length) return null;
 
   return (
-    <div ref={paneRef} style={{ ...fill, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+    <div ref={paneRef} style={{ ...fill, display: 'flex', flexDirection: 'column', overflow: 'hidden' }} onAnimationEnd={onPaneExitEnd}>
       {mobileBackBar}
       {/* Thread-level actions, the way Gmail does it: archiving a conversation archives all of it,
           so the reader does not file the same thread message by message. The reading pane's buttons,

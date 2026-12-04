@@ -592,7 +592,8 @@ export default function MailApp() {
   useEffect(() => {
     window.__mailflowHandleAndroidBack = () => {
       if (composingRef.current) {
-        useStore.getState().closeCompose();
+        if (window.__mailflowComposeClose) window.__mailflowComposeClose();
+        else useStore.getState().closeCompose();
         return true;
       }
 
@@ -617,7 +618,8 @@ export default function MailApp() {
       }
 
       if (selectedMessageIdRef.current) {
-        setSelectedMessage(null);
+        if (window.__mailflowMessageClose) window.__mailflowMessageClose();
+        else setSelectedMessage(null);
         return true;
       }
 
