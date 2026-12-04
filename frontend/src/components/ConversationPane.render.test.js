@@ -168,6 +168,18 @@ describe('conversation pane', () => {
     assert.equal(card.style.background, 'white', 'on the same white card');
   });
 
+  test("an opened block shows the reading pane card's header", async () => {
+    // A message opened on its own shows its subject, sender, recipients and account in the
+    // reading pane card. An opened block of a conversation used to show none of it: the block
+    // went straight from its one-line summary to the toolbar. The same card is rendered here.
+    const block = openCards()[0].closest('[data-message-id]');
+    const card = block?.querySelector('.msg-card');
+    assert.ok(card, 'the block renders the reading pane card');
+    assert.match(card.textContent, /Re: Welcome/, 'with the subject');
+    assert.match(card.textContent, /Ana/, 'the sender');
+    assert.match(card.textContent, /message\.to/, 'and the recipients line');
+  });
+
   test('only the opened message fetches a body', async () => {
     // A collapsed card must cost nothing: no request, no frame, no document.
     assert.deepEqual(bodyRequests, ['m3'], 'exactly the newest message was fetched');
