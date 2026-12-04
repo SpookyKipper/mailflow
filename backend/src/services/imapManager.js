@@ -2948,7 +2948,7 @@ export class ImapManager {
     this._statusSyncBackoff = new Map();
     this._statusAccountTimers = new Map();
     this.folderStatusMonitor = new FolderStatusMonitor({
-      withClient: (account, fn) => this._withCountClient(account, fn),
+      withClient: (account, fn) => this._withCountClient(account, fn, { borrow: true }),
       enqueueSync: (account, path, status) => this._queueObservedFolder(account, path, status),
       broadcast: (event, userId) => this.broadcast(event, userId),
     });
@@ -3013,6 +3013,7 @@ export class ImapManager {
     this.snippetIndexerRunning = new Set(); // accountId — prevent duplicate snippet-index runs
     this.snippetStructureFirst = new Set(); // accountId: the server refuses guessed body parts (Proton Mail Bridge, #768)
     this.snippetBackoff = new Map();        // imap_host -> { failures, until } circuit breaker (host-level: a per-host connection limit hits every account on that host, so back them all off together)
+    this._pollOnlyClients = new Map();      // accountId -> the session a poll tick is using right now (see _withCountClient)
     this.lastUserActivity = new Map();      // accountId -> ms timestamp of last live body fetch
     this.syncTickCount = new Map(); // accountId -> successful sync ticks (for reconcile scheduling)
     this.lastSyncOkAt = new Map(); // accountId -> ms timestamp of last successful sync tick (staleness detection)
@@ -3822,6 +3823,9 @@ export class ImapManager {
       const fresh = await raceTimeout(ensureFreshToken(account), 15000, 'Poll-only token refresh');
       const { resolved, policy } = await raceTimeout(resolveAccountHost(fresh), 15000, 'Poll-only host resolve');
       client = await connectImapClient(fresh, resolved, { enableIdle: false, policy }, 30000, 'Poll-only connect');
+      // Lend this session to the folder-status pass while it is open, so the account costs one
+      // login per poll instead of two (see _withCountClient).
+      this._pollOnlyClients.set(account.id, client);
 
       const folderMs = this.userFolderSyncIntervalMs.has(account.user_id)
         ? this.userFolderSyncIntervalMs.get(account.user_id)
@@ -3859,6 +3863,9 @@ export class ImapManager {
       // sidebar green would be silent degradation of exactly the kind this project avoids.
       if (refused || isAuthFailureFor(account, detail)) await this._recordAccountError(account, detail);
     } finally {
+      // The session stops being the one a status pass may borrow before it is closed, so nothing
+      // hands a dying connection to the next cycle.
+      if (this._pollOnlyClients.get(account.id) === client) this._pollOnlyClients.delete(account.id);
       // close(), not logout(): LOGOUT is a command and queues behind whatever wedged the
       // transport, and the semaphore slot and sync guard below are only released after it.
       // A hung logout here stalls background work for every account on this host. Same
@@ -4561,8 +4568,32 @@ export class ImapManager {
     }, 5000));
   }
 
-  async _withCountClient(account, fn) {
+  // The session an account already has open, if any: its persistent sync connection, or the one
+  // a poll tick is using right now. Both are already authenticated, so asking a question on one
+  // costs nothing the host counts.
+  _liveStatusClient(account) {
+    const persistent = this.connections.get(account.id);
+    if (persistent?.usable) return persistent;
+    const polling = this._pollOnlyClients.get(account.id);
+    return polling?.usable ? polling : null;
+  }
+
+  // `borrow`: the caller may run on a session the account already has open. The STATUS rotation
+  // sets it, because a fresh login per account per minute is what a host counts and what a
+  // per-IP limit is spent on — one session per account is how a desktop client stays under it.
+  async _withCountClient(account, fn, { borrow = false } = {}) {
     const host = (account.imap_host || '').toLowerCase();
+    const live = borrow ? this._liveStatusClient(account) : null;
+    if (live) {
+      // A long-lived session's view of its selected mailbox can be frozen (Yahoo answers STATUS
+      // of it from that view), so refresh it once before the pass asks about it. One NOOP, no
+      // login. The session belongs to its owner: this path neither closes it nor arms a ladder
+      // with its failures.
+      try { if (live.mailbox) await refreshSelectedMailbox(live); } catch (err) {
+        throw new Error(`Live session refresh (NOOP) failed: ${extractImapError(err)}`, { cause: err });
+      }
+      return await fn(live);
+    }
     // Session-limited provider (#474 round 5): run the folder-status pass over the shared
     // body pool (one session on Yahoo) instead of a fresh login per cycle — the fresh path
     // below was refused, re-armed its ladder, and retried at the ~16-minute cap forever
