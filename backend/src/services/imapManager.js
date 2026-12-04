@@ -4962,7 +4962,7 @@ export class ImapManager {
           complete = !missing;
         } finally { lock.release(); }
       })(), 60000, 'Folder integrity sync'); } finally { expired = true; }
-    });
+    }, { borrow: true });
     if (missing) {
       if (autoBackfillDisabled()) {
         // No backfill nobody asked for, but not in silence either: a gap that stays open is mail
