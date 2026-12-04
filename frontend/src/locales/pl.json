@@ -299,6 +299,7 @@
     },
     "selectToRead": "Wybierz wiadomość do przeczytania",
     "noSubject": "(brak tematu)",
+    "important": "Ważne",
     "to": "Do:",
     "via": "przez",
     "forwardedFrom": "Pierwotny nadawca (według {{service}}):",

@@ -39,6 +39,16 @@ export { PROVIDERS, providerProfile, effectiveSyncIntervalMs, pollIntervalMs };
 // Shorthand for log lines — keeps domain visible while masking the local part.
 const logAccount = (account) => redactEmail(account?.email_address || '');
 
+// Gmail's own "Important" marker (messages.is_important). It is one of the system labels in
+// X-GM-LABELS, not an IMAP flag, so `labels` is only present when the provider profile asked for
+// it (xGmLabels) and the server advertises X-GM-EXT-1. Every other provider and account is false.
+export function isImportantMessage(msg) {
+  for (const label of msg?.labels || []) {
+    if (String(label).toLowerCase() === '\\important') return true;
+  }
+  return false;
+}
+
 // Resolves the IMAP host for an account, applying server-level connection policy.
 // Returns { resolved, policy } so callers can pass policy to makeClientCfg.
 const resolveAccountHost = async (account) => {
@@ -1643,7 +1653,8 @@ export async function insertCopiedSibling(accountId, uid, fromFolder, toFolder, 
       read_changed_at, star_changed_at, spam_score_sa, spam_score_ml,
       spam_verdict, spam_analyzed_at, spam_details, spam_user_override,
       category, list_unsubscribe, list_unsubscribe_post, unsubscribed_at, delivery_addresses, sender_name, sender_email,
-      forwarded_from_name, forwarded_from_email, forwarded_via, bcc_addresses, plugin_annotations, provider_msgid
+      forwarded_from_name, forwarded_from_email, forwarded_via, bcc_addresses, plugin_annotations, provider_msgid,
+      is_important
     )
     SELECT
       account_id, $4, $5, message_id, subject,
@@ -1654,7 +1665,8 @@ export async function insertCopiedSibling(accountId, uid, fromFolder, toFolder, 
       read_changed_at, star_changed_at, spam_score_sa, spam_score_ml,
       spam_verdict, spam_analyzed_at, spam_details, spam_user_override,
       category, list_unsubscribe, list_unsubscribe_post, unsubscribed_at, delivery_addresses, sender_name, sender_email,
-      forwarded_from_name, forwarded_from_email, forwarded_via, bcc_addresses, plugin_annotations, provider_msgid
+      forwarded_from_name, forwarded_from_email, forwarded_via, bcc_addresses, plugin_annotations, provider_msgid,
+      is_important
     FROM messages
     WHERE account_id = $1 AND folder = $2 AND uid = $3
     ON CONFLICT (account_id, uid, folder) DO NOTHING
@@ -4372,9 +4384,11 @@ export class ImapManager {
     });
   }
 
-  // Bulk-apply is_read/is_starred from a fetched {uid, isRead, isStarred}[] onto existing rows
-  // in `folder`. Preserves the 30-second optimistic-change guard so a just-made local read/star
-  // isn't clobbered by a stale server value, and only touches rows whose flags actually differ.
+  // Bulk-apply is_read/is_starred/is_important from a fetched
+  // {uid, isRead, isStarred, isImportant}[] onto existing rows in `folder`. Preserves the
+  // 30-second optimistic-change guard so a just-made local read/star isn't clobbered by a stale
+  // server value, and only touches rows whose flags actually differ. is_important has no local
+  // optimistic write (only Gmail's \Important label sets it), so it is applied as fetched.
   // Returns the number of rows changed. Shared by _syncFlagsForRange and the delta flag scan so
   // the flag-conflict logic lives in exactly one place.
   async _applyFlagUpdates(account, folder, flagsToUpdate) {
@@ -4382,6 +4396,7 @@ export class ImapManager {
     const uids    = flagsToUpdate.map(f => f.uid);
     const reads   = flagsToUpdate.map(f => f.isRead);
     const starred = flagsToUpdate.map(f => f.isStarred);
+    const important = flagsToUpdate.map(f => Boolean(f.isImportant));
     const result = await query(`
       UPDATE messages SET
         is_read = CASE
@@ -4395,11 +4410,13 @@ export class ImapManager {
                AND NOW() - messages.star_changed_at < interval '30 seconds'
           THEN messages.is_starred
           ELSE updates.is_starred
-        END
+        END,
+        is_important = updates.is_important
       FROM (
         SELECT unnest($1::bigint[])  AS uid,
                unnest($2::boolean[]) AS is_read,
-               unnest($3::boolean[]) AS is_starred
+               unnest($3::boolean[]) AS is_starred,
+               unnest($6::boolean[]) AS is_important
       ) AS updates
       WHERE messages.account_id = $4
         AND messages.folder = $5
@@ -4413,8 +4430,9 @@ export class ImapManager {
             messages.read_changed_at IS NULL
             OR NOW() - messages.read_changed_at >= interval '30 seconds'
           ) AND messages.is_read != updates.is_read
+          OR messages.is_important != updates.is_important
         )`,
-      [uids, reads, starred, account.id, folder]
+      [uids, reads, starred, account.id, folder, important]
     );
     return result.rowCount;
   }
@@ -4450,11 +4468,13 @@ export class ImapManager {
             : '1:*';
 
           const flagsToUpdate = [];
-          for await (const msg of client.fetch(fetchRange, { uid: true, flags: true })) {
+          const wantLabels = Boolean(providerProfile(account).xGmLabels);
+          for await (const msg of client.fetch(fetchRange, { uid: true, flags: true, ...(wantLabels ? { labels: true } : {}) })) {
             flagsToUpdate.push({
               uid: msg.uid,
               isRead: msg.flags.has('\\Seen'),
               isStarred: msg.flags.has('\\Flagged'),
+              isImportant: isImportantMessage(msg),
             });
           }
 
@@ -4786,8 +4806,8 @@ export class ImapManager {
             // Fully drain this iterator before taking any destructive cache action. A failed
             // FETCH must never masquerade as an empty folder or advance a checkpoint.
             const scan = (async () => {
-              for await (const m of client.fetch('1:*', { uid: true, flags: true })) {
-                flags.push({ uid: m.uid, isRead: m.flags.has('\\Seen'), isStarred: m.flags.has('\\Flagged') });
+              for await (const m of client.fetch('1:*', { uid: true, flags: true, ...(providerProfile(account).xGmLabels ? { labels: true } : {}) })) {
+                flags.push({ uid: m.uid, isRead: m.flags.has('\\Seen'), isStarred: m.flags.has('\\Flagged'), isImportant: isImportantMessage(m) });
               }
             })();
             // Its own sub-budget. A folder can be under the affordability threshold and still
@@ -4819,8 +4839,8 @@ export class ImapManager {
             const uidNext = Number(client.mailbox?.uidNext) || 0;
             const deltaLow = flagScanLowUid(account, uidNext - 1);
             const delta = (async () => {
-              for await (const m of client.fetch(`${deltaLow}:*`, { uid: true, flags: true }, { uid: true, changedSince: BigInt(storedFlagModseq) })) {
-                flags.push({ uid: m.uid, isRead: m.flags.has('\\Seen'), isStarred: m.flags.has('\\Flagged') });
+              for await (const m of client.fetch(`${deltaLow}:*`, { uid: true, flags: true, ...(providerProfile(account).xGmLabels ? { labels: true } : {}) }, { uid: true, changedSince: BigInt(storedFlagModseq) })) {
+                flags.push({ uid: m.uid, isRead: m.flags.has('\\Seen'), isStarred: m.flags.has('\\Flagged'), isImportant: isImportantMessage(m) });
               }
             })();
             delta.catch(() => {});
@@ -5219,6 +5239,7 @@ export class ImapManager {
         if (provider.fetchBody && !noBodyParts) {
           fetchQuery.bodyParts = BODY_PREFETCH_PARTS;
         }
+        if (provider.xGmLabels) fetchQuery.labels = true;
 
         // Highest UID we already have in DB for this account/folder — used as the
         // watermark for Phase 1 new-message detection.
@@ -5273,6 +5294,7 @@ export class ImapManager {
               text = body.text;
               atts = body.attachments;
             }
+            const isImportant = provider.xGmLabels ? isImportantMessage(msg) : false;
             const msgId = sanitizeStr(parsed.messageId);
             const inReplyTo = sanitizeStr(parsed.inReplyTo);
             const refs = sanitizeStr(parsed.references);
@@ -5302,8 +5324,8 @@ export class ImapManager {
                 thread_references, thread_id, is_bulk, category,
                 list_unsubscribe, list_unsubscribe_post, delivery_addresses,
                 sender_name, sender_email,
-                forwarded_from_name, forwarded_from_email, forwarded_via, provider_msgid
-              ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33)
+                forwarded_from_name, forwarded_from_email, forwarded_via, provider_msgid, is_important
+              ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34)
               ON CONFLICT (account_id, uid, folder) DO UPDATE
               SET provider_msgid = COALESCE(EXCLUDED.provider_msgid, messages.provider_msgid),
                   subject = CASE
@@ -5365,7 +5387,8 @@ export class ImapManager {
                   sender_email = COALESCE(EXCLUDED.sender_email, messages.sender_email),
                   forwarded_from_name = COALESCE(EXCLUDED.forwarded_from_name, messages.forwarded_from_name),
                   forwarded_from_email = COALESCE(EXCLUDED.forwarded_from_email, messages.forwarded_from_email),
-                  forwarded_via = COALESCE(EXCLUDED.forwarded_via, messages.forwarded_via)
+                  forwarded_via = COALESCE(EXCLUDED.forwarded_via, messages.forwarded_via),
+                  is_important = EXCLUDED.is_important
               RETURNING id, (xmax = 0) as is_new
             `, [
               account.id, parsed.uid, folder,
@@ -5384,6 +5407,7 @@ export class ImapManager {
               sanitizeStr(parsed.senderName), sanitizeStr(parsed.senderEmail),
               sanitizeStr(parsed.forwardedFromName), sanitizeStr(parsed.forwardedFromEmail), sanitizeStr(parsed.forwardedVia),
               providerProfile(account).labelStore ? parsed.providerMsgid || null : null,
+              isImportant,
             ]);
             // A message a move dropped the row of, filed again here: it gets back what MailFlow
             // knew about it and is not new mail, as a move with a known uid is not
@@ -5488,8 +5512,8 @@ export class ImapManager {
           const flagsToUpdate = [];
           try {
             const scan = (async () => {
-              for await (const msg of client.fetch(`${deltaLow}:*`, { uid: true, flags: true }, { uid: true, changedSince: BigInt(storedModseq) })) {
-                flagsToUpdate.push({ uid: msg.uid, isRead: msg.flags.has('\\Seen'), isStarred: msg.flags.has('\\Flagged') });
+              for await (const msg of client.fetch(`${deltaLow}:*`, { uid: true, flags: true, ...(provider.xGmLabels ? { labels: true } : {}) }, { uid: true, changedSince: BigInt(storedModseq) })) {
+                flagsToUpdate.push({ uid: msg.uid, isRead: msg.flags.has('\\Seen'), isStarred: msg.flags.has('\\Flagged'), isImportant: isImportantMessage(msg) });
               }
             })();
             // If the timeout wins the race, the fetch keeps running until it finishes or the
@@ -5568,8 +5592,8 @@ export class ImapManager {
               // each tick — which is parity with what delta-path providers already get; a
               // manual reindex still re-upserts everything.
               const seen = [];
-              for await (const msg of client.fetch(phase2Range, { uid: true, flags: true })) {
-                seen.push({ uid: msg.uid, isRead: msg.flags.has('\\Seen'), isStarred: msg.flags.has('\\Flagged') });
+              for await (const msg of client.fetch(phase2Range, { uid: true, flags: true, ...(provider.xGmLabels ? { labels: true } : {}) })) {
+                seen.push({ uid: msg.uid, isRead: msg.flags.has('\\Seen'), isStarred: msg.flags.has('\\Flagged'), isImportant: isImportantMessage(msg) });
               }
               if (seen.length === 0) return;
               const { rows: cachedRows } = await query(
@@ -6020,6 +6044,7 @@ export class ImapManager {
               headers: true,
             };
             if (bodyParts.length > 0) bfQuery.bodyParts = bodyParts;
+            if (cfg.xGmLabels) bfQuery.labels = true;
 
             // Track what the server actually returned. fetchBackfillBatch has already
             // retried anything omitted from the first FETCH with minimal metadata, so a UID
@@ -6050,6 +6075,7 @@ export class ImapManager {
                   atts = body.attachments;
                 }
 
+                const bfImportant = cfg.xGmLabels ? isImportantMessage(msg) : false;
                 const bfMsgId    = sanitizeStr(parsed.messageId);
                 const bfReplyTo  = sanitizeStr(parsed.inReplyTo);
                 const bfRefs     = sanitizeStr(parsed.references);
@@ -6076,8 +6102,8 @@ export class ImapManager {
                     thread_references, thread_id, is_bulk, category,
                     list_unsubscribe, list_unsubscribe_post, delivery_addresses,
                     sender_name, sender_email,
-                    forwarded_from_name, forwarded_from_email, forwarded_via, provider_msgid
-                  ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33)
+                    forwarded_from_name, forwarded_from_email, forwarded_via, provider_msgid, is_important
+                  ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34)
                   ON CONFLICT (account_id, uid, folder) DO UPDATE
                   SET provider_msgid = COALESCE(EXCLUDED.provider_msgid, messages.provider_msgid),
                       subject = CASE
@@ -6137,7 +6163,8 @@ export class ImapManager {
                       sender_email = COALESCE(EXCLUDED.sender_email, messages.sender_email),
                       forwarded_from_name = COALESCE(EXCLUDED.forwarded_from_name, messages.forwarded_from_name),
                       forwarded_from_email = COALESCE(EXCLUDED.forwarded_from_email, messages.forwarded_from_email),
-                      forwarded_via = COALESCE(EXCLUDED.forwarded_via, messages.forwarded_via)
+                      forwarded_via = COALESCE(EXCLUDED.forwarded_via, messages.forwarded_via),
+                      is_important = EXCLUDED.is_important
                   RETURNING id, (xmax = 0) as is_new
                 `, [
                   account.id, parsed.uid, folder,
@@ -6156,6 +6183,7 @@ export class ImapManager {
                   sanitizeStr(parsed.senderName), sanitizeStr(parsed.senderEmail),
                   sanitizeStr(parsed.forwardedFromName), sanitizeStr(parsed.forwardedFromEmail), sanitizeStr(parsed.forwardedVia),
                   providerProfile(account).labelStore ? parsed.providerMsgid || null : null,
+                  bfImportant,
                 ]);
                 backfilledRows++;
                 // v0.2 antispam: classify genuinely-new rows — the same hook the

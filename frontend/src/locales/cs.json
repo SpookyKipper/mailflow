@@ -503,6 +503,7 @@
     },
     "selectToRead": "Vyberte zprávu, kterou chcete přečíst",
     "noSubject": "(bez předmětu)",
+    "important": "Důležité",
     "to": "Komu:",
     "via": "prostřednictvím",
     "forwardedFrom": "Původní odesílatel (podle {{service}}):",

@@ -30,7 +30,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('Sent row Bcc (upsertSe
   beforeAll(async () => {
     database = new pg.Client({ connectionString: process.env.MAILFLOW_TEST_DATABASE_URL });
     await database.connect();
-    await database.query(`CREATE TEMP TABLE messages (id serial, account_id uuid, uid bigint, folder text,
+    await database.query(`CREATE TEMP TABLE messages (is_important boolean DEFAULT false, id serial, account_id uuid, uid bigint, folder text,
       message_id text, subject text, from_name text, from_email text, to_addresses jsonb, cc_addresses jsonb,
       bcc_addresses jsonb, date timestamptz, snippet text, is_read boolean, is_starred boolean,
       has_attachments boolean, flags jsonb, thread_id text, thread_key text, in_reply_to text,

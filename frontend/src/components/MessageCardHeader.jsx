@@ -3,6 +3,7 @@ import { useStore } from '../store/index.js';
 import AccountMark from './AccountMark.jsx';
 import SenderAvatarImage from './SenderAvatarImage.jsx';
 import SpamBadge from './SpamBadge.jsx';
+import ImportantTag from './ImportantTag.jsx';
 import { PluginSlot } from '../plugins/PluginSlot.jsx';
 import { HeaderTags } from '../tags/TagPills.jsx';
 import { formatMessageDateTime } from '../utils/formatDate.js';
@@ -67,6 +68,7 @@ export default function MessageCardHeader({ message, body, subject, isMobile, on
                 : t('message.noSubject');
             })()}
           </span>
+          <ImportantTag message={message} />
           <SpamBadge message={message} onClick={() => onExplainSpam?.(message)} />
           <HeaderTags message={message} />
           <PluginSlot name="message-header-meta" ctx={{ message, account }} />

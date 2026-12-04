@@ -22,7 +22,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('draft ingestion SQL id
     await database.query(`
       CREATE TEMP TABLE folders (account_id text, path text, uid_validity bigint);
       CREATE TEMP TABLE messages (
-        id text DEFAULT 'draft-row', account_id text, uid bigint, folder text,
+        is_important boolean DEFAULT false, id text DEFAULT 'draft-row', account_id text, uid bigint, folder text,
         message_id text, subject text, from_name text, from_email text,
         to_addresses jsonb, cc_addresses jsonb, bcc_addresses jsonb,
         in_reply_to text, thread_references text, thread_id text,

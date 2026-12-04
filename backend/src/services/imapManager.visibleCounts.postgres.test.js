@@ -25,7 +25,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('integrity deletion vis
     try {
       await db.query(`CREATE TEMP TABLE folders(account_id text, path text, uid_validity text, total_count integer, unread_count integer,
         status_synced_uid_next bigint, status_synced_uid_validity text, status_synced_modseq text, status_synced_at timestamptz);
-        CREATE TEMP TABLE messages(account_id text, folder text, uid bigint, thread_key text, synced_at timestamptz, is_read boolean, is_deleted boolean);
+        CREATE TEMP TABLE messages(is_important boolean DEFAULT false, account_id text, folder text, uid bigint, thread_key text, synced_at timestamptz, is_read boolean, is_deleted boolean);
         CREATE TEMP TABLE unfetchable_uids(account_id text, folder text, uid bigint, attempts integer, last_attempt_at timestamptz, uid_validity text);
         INSERT INTO folders(account_id,path,uid_validity,total_count,unread_count) VALUES('review-a','Sent','8',1,0);
         INSERT INTO messages VALUES('review-a','Sent',1,'gone',null,true,true),

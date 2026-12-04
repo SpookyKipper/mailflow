@@ -106,6 +106,25 @@ describe('MessagePane renders', () => {
     await React.act(async () => { useStore.getState().setSelectedMessage('b2'); });
     assert.ok(document.getElementById('root').innerHTML.length > 0);
   });
+
+  test("the card carries Gmail's Important marker when the message has it", async () => {
+    const important = { ...MSG_A, id: 'imp', uid: 9, subject: 'Marked by Gmail', is_important: true };
+    await React.act(async () => {
+      useStore.setState({ messages: [important, MSG_A, MSG_B] });
+      useStore.getState().setSelectedMessage('imp');
+      root.render(React.createElement(MessagePane));
+    });
+    await React.act(async () => { await new Promise(r => setTimeout(r, 20)); });
+    const card = [...document.querySelectorAll('.msg-card')].find(el => /Marked by Gmail/.test(el.textContent));
+    assert.ok(card, 'the sending card rendered the subject');
+    assert.match(card.textContent, /message\.important/);
+
+    await React.act(async () => {
+      useStore.setState({ messages: [MSG_A, MSG_B] });
+      useStore.getState().setSelectedMessage('b2');
+      root.render(React.createElement(MessagePane));
+    });
+  });
 });
 
 test('GTD header chips sit beside a long subject and preserve message facts', async () => {

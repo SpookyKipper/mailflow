@@ -16,7 +16,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('label metadata Postgre
     database = new pg.Client({ connectionString: process.env.MAILFLOW_TEST_DATABASE_URL });
     await database.connect();
     await database.query(`CREATE TEMP TABLE messages (
-      id uuid PRIMARY KEY, account_id uuid, folder text, message_id text,
+      is_important boolean DEFAULT false, id uuid PRIMARY KEY, account_id uuid, folder text, message_id text,
       thread_key text, date timestamptz, is_deleted boolean DEFAULT false)`);
     query.mockImplementation((sql, values) => database.query(sql, values));
   });

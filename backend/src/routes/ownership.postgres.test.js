@@ -51,7 +51,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('ownership lookups thro
       CREATE TEMP TABLE email_accounts (id uuid PRIMARY KEY, user_id text, enabled boolean, protocol text,
         name text, email_address text, color text, folder_mappings jsonb);
       CREATE TEMP TABLE folders (account_id uuid, path text, name text, special_use text, no_select boolean DEFAULT false);
-      CREATE TEMP TABLE messages (id uuid PRIMARY KEY, account_id uuid, uid bigint, folder text, message_id text,
+      CREATE TEMP TABLE messages (is_important boolean DEFAULT false, id uuid PRIMARY KEY, account_id uuid, uid bigint, folder text, message_id text,
         subject text, from_name text, from_email text, to_addresses jsonb, cc_addresses jsonb, reply_to jsonb,
         in_reply_to text, thread_references text, date timestamptz, snippet text, is_read boolean DEFAULT false,
         is_starred boolean DEFAULT false, has_attachments boolean DEFAULT false, category text,

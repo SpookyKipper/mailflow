@@ -124,6 +124,9 @@ const SAME_VALUE_ALLOWED = {
   'templates.variables.groups.contact': [['en', 'fr'], ['de', 'cs', 'pl']],
   'templates.variables.fullName': [['it', 'ptBR']],
   'templates.variables.givenName': [['it', 'ptBR']],
+  // Gmail's system label: "Important" is also the French word, and the Romance languages share
+  // "Importante".
+  'message.important': [['en', 'fr'], ['es', 'it', 'ptBR']],
 
   // ── List sort menu (#528) ───────────────────────────────────────────────────
   'messageList.sortSummary':                'any', // "{{sort}}, {{dir}}": only the placeholders and a comma
