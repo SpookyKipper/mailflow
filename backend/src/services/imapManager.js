@@ -168,10 +168,12 @@ export async function connectImapClient(account, resolved, cfgOpts, timeoutMs, l
   }
 }
 
-// The failure-side half of the host breaker: count it only when the detail blames the host.
+// The failure-side half of the host breaker: count it only when the detail blames the host, and
+// let a TLS block pick the lockout scale that matches it.
 function noteHostLoginFailureIfRelevant(err, host) {
-  if (!isHostLoginFailure(extractImapError(err))) return { failures: 0, ms: 0 };
-  return noteHostLoginFailure(host);
+  const detail = extractImapError(err);
+  if (!isHostLoginFailure(detail)) return { failures: 0, ms: 0 };
+  return noteHostLoginFailure(host, Date.now(), { tls: isTlsFailure(detail) });
 }
 
 // Decide whether a failed connect should be retried IPv4-only: only when it was a TIMEOUT (a stall
@@ -389,11 +391,20 @@ export function connectCooldownMs(failures) {
 // the host has recovered. Success clears it; another failure re-arms it longer.
 const HOST_LOGIN_FAILURE_THRESHOLD = 3;
 
-// 30s after the third failure in a row, then doubling, capped where the per-account ladder caps.
-// 0 below the threshold: one failure is the account's problem, not the host's.
-export function hostLoginCooldownMs(failures) {
+// A host that answers a login with plaintext where TLS was expected has not merely throttled us: it
+// has stopped speaking TLS to this address, and the operators of the one we have logs from keep
+// that up for about an hour. Retrying into it is what extends it, so a TLS streak starts at fifteen
+// minutes and doubles to an hour rather than the 30 seconds a busy-but-healthy provider gets.
+const HOST_TLS_LOCKOUT_BASE_MS = 15 * 60 * 1000;
+const HOST_TLS_LOCKOUT_MAX_MS = 60 * 60 * 1000;
+
+// 30s after the third failure in a row (fifteen minutes when the failures were TLS blocks), then
+// doubling, capped for each kind. 0 below the threshold: one failure is the account's problem,
+// not the host's.
+export function hostLoginCooldownMs(failures, { tls = false } = {}) {
   if (failures < HOST_LOGIN_FAILURE_THRESHOLD) return 0;
   const over = failures - HOST_LOGIN_FAILURE_THRESHOLD + 1;
+  if (tls) return Math.min(HOST_TLS_LOCKOUT_BASE_MS * (2 ** (over - 1)), HOST_TLS_LOCKOUT_MAX_MS);
   return Math.min(CONNECT_COOLDOWN_BASE_MS * (2 ** (over - 1)), CONNECT_COOLDOWN_MAX_MS);
 }
 
@@ -405,10 +416,10 @@ export function hostLoginBlockedMs(host, now = Date.now()) {
   return entry && now < entry.until ? entry.until - now : 0;
 }
 
-export function noteHostLoginFailure(host, now = Date.now()) {
+export function noteHostLoginFailure(host, now = Date.now(), { tls = false } = {}) {
   const key = hostLoginKey(host);
   const failures = (hostLoginBackoff.get(key)?.failures || 0) + 1;
-  const ms = hostLoginCooldownMs(failures);
+  const ms = hostLoginCooldownMs(failures, { tls });
   // until = now when the streak is still short, so the count survives without blocking anyone.
   hostLoginBackoff.set(key, { failures, until: now + ms });
   return { failures, ms };

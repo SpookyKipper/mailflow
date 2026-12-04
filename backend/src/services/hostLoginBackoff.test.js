@@ -84,6 +84,21 @@ describe('classifying a failure as the host’s', () => {
     expect(hostLoginCooldownMs(4)).toBe(60 * 1000);
     expect(hostLoginCooldownMs(40)).toBe(15 * 60 * 1000);
   });
+
+  // A host that answers in plaintext is not merely busy: the lockout it imposes lasts about an
+  // hour, so probing every 30 seconds is what keeps it locked.
+  it('gives a TLS block the lockout scale it actually imposes', () => {
+    expect(hostLoginCooldownMs(2, { tls: true })).toBe(0);
+    expect(hostLoginCooldownMs(3, { tls: true })).toBe(15 * 60 * 1000);
+    expect(hostLoginCooldownMs(4, { tls: true })).toBe(30 * 60 * 1000);
+    expect(hostLoginCooldownMs(5, { tls: true })).toBe(60 * 60 * 1000);
+    expect(hostLoginCooldownMs(9, { tls: true })).toBe(60 * 60 * 1000);
+  });
+
+  it('lets the failure kind choose the scale', () => {
+    for (let i = 0; i < 3; i++) noteHostLoginFailure(HOST, Date.now(), { tls: true });
+    expect(hostLoginBlockedMs(HOST)).toBe(15 * 60 * 1000);
+  });
 });
 
 describe('the host breaker', () => {
@@ -120,7 +135,9 @@ describe('a connect against a blocked host', () => {
     await expect(connect()).rejects.toThrow(/temporarily unavailable/);
     expect(ImapFlow).toHaveBeenCalledTimes(3);
 
-    vi.setSystemTime(now + 31 * 1000);
+    // Fifteen minutes, not thirty seconds: this host's TLS lockout lasts about an hour, so the
+    // first probe is deliberately late.
+    vi.setSystemTime(now + 15 * 60 * 1000 + 1000);
     await expect(connect()).rejects.toThrow(/wrong version number/);
     expect(ImapFlow).toHaveBeenCalledTimes(4);
   });
@@ -136,7 +153,7 @@ describe('a connect against a blocked host', () => {
     ImapFlow.mockImplementation(function () { return client(new Error(TLS_BLOCK)); });
     for (let i = 0; i < 3; i++) await expect(connect()).rejects.toThrow(/wrong version number/);
 
-    vi.setSystemTime(now + 31 * 1000);
+    vi.setSystemTime(now + 15 * 60 * 1000 + 1000);
     ImapFlow.mockImplementation(function () { return client(); });
     await expect(connect()).resolves.toBeTruthy();
     expect(hostLoginBlockedMs(HOST)).toBe(0);
