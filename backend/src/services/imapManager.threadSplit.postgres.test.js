@@ -37,7 +37,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('split same-sender subj
       DROP TABLE IF EXISTS pg_temp.messages, pg_temp.email_accounts, pg_temp.account_aliases;
       CREATE TEMP TABLE email_accounts (id uuid PRIMARY KEY, email_address text);
       CREATE TEMP TABLE account_aliases (account_id uuid, email text);
-      CREATE TEMP TABLE messages (id uuid PRIMARY KEY, account_id uuid, folder text, message_id text,
+      CREATE TEMP TABLE messages (is_important boolean DEFAULT false, id uuid PRIMARY KEY, account_id uuid, folder text, message_id text,
         thread_id text, subject text, from_email text, to_addresses jsonb, cc_addresses jsonb,
         in_reply_to text, thread_references text, is_bulk boolean, is_deleted boolean DEFAULT false,
         date timestamptz)`);

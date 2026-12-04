@@ -34,7 +34,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('API token guards Postg
         folder_mappings jsonb);
       CREATE TEMP TABLE folders (account_id uuid, path text, name text, delimiter text, special_use text,
         no_select boolean NOT NULL DEFAULT false);
-      CREATE TEMP TABLE messages (id uuid PRIMARY KEY, account_id uuid, folder text, uid bigint, message_id text,
+      CREATE TEMP TABLE messages (is_important boolean DEFAULT false, id uuid PRIMARY KEY, account_id uuid, folder text, uid bigint, message_id text,
         in_reply_to text, thread_references text, thread_id text, is_read boolean DEFAULT false,
         is_deleted boolean DEFAULT false, flags jsonb);
       CREATE TEMP TABLE snoozed_messages (id uuid, user_id uuid, account_id uuid, message_id_header text,

@@ -23,7 +23,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('relocateRows on Postgr
     const carried = RELOCATE_INSERT_COLS.split(',').map(c => c.trim())
       .filter(c => !['account_id', 'uid', 'folder', 'message_id', 'date'].includes(c));
     await database.query(`CREATE TEMP TABLE messages (
-      id uuid PRIMARY KEY DEFAULT gen_random_uuid(), account_id uuid, uid bigint, folder text,
+      is_important boolean DEFAULT false, id uuid PRIMARY KEY DEFAULT gen_random_uuid(), account_id uuid, uid bigint, folder text,
       message_id text, date timestamptz, thread_key text, ${carried.map(c => `${c} text`).join(', ')},
       UNIQUE (account_id, uid, folder))`);
     query.mockImplementation((sql, values) => database.query(sql, values));

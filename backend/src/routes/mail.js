@@ -97,7 +97,7 @@ const RELOCATE_COPY_COLS = [
   'spam_analyzed_at', 'spam_details', 'spam_user_override', 'category', 'list_unsubscribe',
   'list_unsubscribe_post', 'unsubscribed_at', 'delivery_addresses', 'plugin_annotations',
   'sender_name', 'sender_email', 'forwarded_from_name', 'forwarded_from_email', 'forwarded_via',
-  'bcc_addresses',
+  'bcc_addresses', 'is_important',
 ];
 // INSERT target list and the matching SELECT projection. account_id + the carried columns come
 // from the deleted row; uid is the UIDPLUS-mapped new uid; folder is the destination ($4).
@@ -234,7 +234,7 @@ router.get('/messages/:id', async (req, res) => {
       columns: `m.id, m.uid, m.folder, m.message_id, m.subject,
              m.from_name, m.from_email, m.to_addresses, m.cc_addresses,
              m.reply_to, m.in_reply_to, m.thread_references,
-             m.date, m.snippet, m.is_read, m.is_starred,
+             m.date, m.snippet, m.is_read, m.is_starred, m.is_important,
              m.has_attachments, m.account_id, m.category,
              m.list_unsubscribe, m.list_unsubscribe_post, m.unsubscribed_at, m.delivery_addresses,
              m.spam_verdict, m.spam_user_override, m.spam_score_ml,
@@ -268,7 +268,7 @@ router.get('/resolve-message', async (req, res) => {
   const COLS = `m.id, m.uid, m.folder, m.message_id, m.subject,
              m.from_name, m.from_email, m.to_addresses, m.cc_addresses,
              m.reply_to, m.in_reply_to, m.thread_references, m.thread_id,
-             m.date, m.snippet, m.is_read, m.is_starred,
+             m.date, m.snippet, m.is_read, m.is_starred, m.is_important,
              m.has_attachments, m.account_id, m.category,
              m.list_unsubscribe, m.list_unsubscribe_post, m.unsubscribed_at, m.delivery_addresses,
              m.spam_verdict, m.spam_user_override, m.spam_score_ml,
@@ -358,7 +358,7 @@ async function getThread(req, res, threadId) {
                m.id, m.uid, m.folder, m.message_id, m.thread_id, m.subject,
                m.from_name, m.from_email, m.to_addresses, m.cc_addresses,
                m.reply_to, m.in_reply_to, m.thread_references,
-               m.date, m.snippet, m.is_read, m.is_starred,
+               m.date, m.snippet, m.is_read, m.is_starred, m.is_important,
                m.has_attachments, m.account_id, m.category,
                m.list_unsubscribe, m.list_unsubscribe_post, m.unsubscribed_at, m.delivery_addresses,
                a.name AS account_name, a.email_address AS account_email, a.color AS account_color,

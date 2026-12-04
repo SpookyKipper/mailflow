@@ -50,6 +50,7 @@ import {
 } from '../utils/folderDisplay.js';
 import { usePluginCollected } from '../plugins/PluginSlot.jsx';
 import SpamBadge from './SpamBadge.jsx';
+import ImportantTag from './ImportantTag.jsx';
 import ReplyDraftIndicator from './ReplyDraftIndicator.jsx';
 import { PluginSlot } from '../plugins/PluginSlot.jsx';
 import SpamExplainModal from './SpamExplainModal.jsx';
@@ -5078,6 +5079,7 @@ function ThreadRow({ message, isExpanded, threadMsgs, isLoadingThread, selectedM
             </span>
             <PluginSlot name="message-row-meta" ctx={{ message }} />
             <ReplyDraftIndicator message={message} listRow />
+            <ImportantTag message={message} small />
             <SpamBadge message={message} onClick={onExplainSpam} />
             <RowTagPills message={message} />
           </div>
@@ -5409,6 +5411,7 @@ function MessageRow({ message, selected, lastViewed, isChecked, selectionMode, s
           </span>
           <PluginSlot name="message-row-meta" ctx={{ message }} />
           <ReplyDraftIndicator message={message} listRow />
+          <ImportantTag message={message} small />
           <SpamBadge message={message} onClick={onExplainSpam} />
           <RowTagPills message={message} />
         </div>

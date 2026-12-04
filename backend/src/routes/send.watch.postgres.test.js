@@ -224,7 +224,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('sent Watch through rea
         total_count int DEFAULT 0, unread_count int DEFAULT 0,
         uid_validity bigint DEFAULT 1, highest_modseq bigint, updated_at timestamptz,
         PRIMARY KEY(account_id,path));
-      CREATE TEMP TABLE messages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), account_id uuid,
+      CREATE TEMP TABLE messages (is_important boolean DEFAULT false, id uuid PRIMARY KEY DEFAULT gen_random_uuid(), account_id uuid,
         uid bigint, folder text, message_id text, subject text, from_name text, from_email text,
         to_addresses jsonb, cc_addresses jsonb, bcc_addresses jsonb, reply_to jsonb,
         in_reply_to text, date timestamptz, snippet text, is_read boolean DEFAULT false,

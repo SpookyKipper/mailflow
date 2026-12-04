@@ -21,7 +21,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('copy eligibility on Po
     await db.query(`CREATE SCHEMA ${schema}`);
     await db.query(`SET search_path TO ${schema}`);
     await db.query(`CREATE TABLE messages (
-      id uuid PRIMARY KEY, account_id uuid, uid bigint, folder text, message_id text,
+      is_important boolean DEFAULT false, id uuid PRIMARY KEY, account_id uuid, uid bigint, folder text, message_id text,
       is_deleted boolean DEFAULT false, is_read boolean DEFAULT false, from_email text,
       date timestamptz, subject text, body_text text, body_html text,
       to_addresses jsonb, cc_addresses jsonb
