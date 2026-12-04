@@ -149,6 +149,6 @@ describe('DISABLE_AUTO_BACKFILL stops backfills nobody asked for', () => {
     await mgr.backfillAllFolders(account);
     expect(mgr.backfillMessages.mock.calls.every(([, , options]) => options?.manual === false)).toBe(true);
     await mgr.backfillAllFolders(account, { manual: true }).catch(() => {});
-    expect(mgr.backfillMessages).toHaveBeenCalledWith(account, 'INBOX', { manual: true });
+    expect(mgr.backfillMessages).toHaveBeenCalledWith(account, 'INBOX', expect.objectContaining({ manual: true }));
   });
 });

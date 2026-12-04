@@ -5294,7 +5294,7 @@ describe('backfillAllFolders — skips folders that cannot be selected', () => {
       { path: 'Reading.Later', no_select: false },
     ];
     query.mockReset().mockImplementation(async (sql) => {
-      if (/FROM folders WHERE account_id = \$1 AND path != 'INBOX'/.test(sql)) {
+      if (/FROM folders WHERE account_id = \$1/.test(sql)) {
         // The folder table answering this query, by its own filter.
         return { rows: FOLDERS.filter(f => !/NOT no_select/.test(sql) || !f.no_select).map(({ path }) => ({ path })) };
       }
