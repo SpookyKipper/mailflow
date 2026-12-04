@@ -84,8 +84,16 @@ const hostConnectSem = createKeyedSemaphore(CONNECT_CONCURRENCY_PER_HOST);
 // host, retry once forcing IPv4-only, which sidesteps the stalled IPv6 handshake. Only a timeout
 // triggers the retry — refusals / auth / cert errors are not a family problem, so they propagate
 // unchanged. Returns a connected client the caller owns (it attaches its own 'close'/idle listeners).
-async function connectImapClient(account, resolved, cfgOpts, timeoutMs, label) {
+export async function connectImapClient(account, resolved, cfgOpts, timeoutMs, label) {
   const host = (account.imap_host || '').toLowerCase();
+  // The host-level breaker, before any socket: when a server has stopped serving logins, every
+  // account on it failing separately multiplies the pressure that keeps it closed (see
+  // hostLoginCooldownMs). "temporarily" so callers classify this as a refusal and hold their own
+  // ladder too.
+  const blockedMs = hostLoginBlockedMs(host);
+  if (blockedMs > 0) {
+    throw new Error(`${host} is temporarily unavailable: logins are being refused, cooling down ${Math.ceil(blockedMs / 1000)}s`);
+  }
   let sawRefusal = false; // a provider refusal ('Connection not available' etc.) fired mid-attempt
   const attempt = async (res, tag) => {
     const client = new ImapFlow(makeClientCfg(account, res, cfgOpts));
@@ -125,19 +133,45 @@ async function connectImapClient(account, resolved, cfgOpts, timeoutMs, label) {
     }
     return client;
   };
+  // Count a failure against the host only when it is the host's fault (a refusal, a TLS block),
+  // never a rejected password: one wrong credential must not bench every other account there.
+  const noteFailure = (err) => {
+    const { failures, ms } = noteHostLoginFailureIfRelevant(err, host);
+    if (ms > 0) {
+      console.warn(`Logins to ${host} refused ${failures} times in a row; holding the whole host back for ${Math.round(ms / 1000)}s`);
+    }
+  };
   try {
-    return await attempt(resolved, label);
+    const client = await attempt(resolved, label);
+    noteHostLoginSuccess(host);
+    return client;
   } catch (err) {
     // Skip the IPv4 fallback when the provider REFUSED (a connection-limit / throttle, not an IPv6
     // stall): a second attempt just piles on pressure and doubles the delay — let the refusal
     // propagate so the caller's cooldown backs off (#384). Otherwise retry IPv4-only for a wedged
     // IPv6 TLS handshake (#382).
-    if (!shouldRetryIPv4(err?.message, resolved.addresses, sawRefusal)) throw err;
+    if (!shouldRetryIPv4(err?.message, resolved.addresses, sawRefusal)) {
+      noteFailure(err);
+      throw err;
+    }
     const v4 = resolved.addresses.filter(a => !a.includes(':'));
     console.warn(`IMAP connect stalled for ${logAccount(account)} (${label}); retrying IPv4-only`);
     const v4Resolved = { ...resolved, addresses: v4, host: v4[0], lookup: createPinnedLookup(v4) };
-    return await attempt(v4Resolved, `${label} IPv4-retry`);
+    try {
+      const client = await attempt(v4Resolved, `${label} IPv4-retry`);
+      noteHostLoginSuccess(host);
+      return client;
+    } catch (retryErr) {
+      noteFailure(retryErr);
+      throw retryErr;
+    }
   }
+}
+
+// The failure-side half of the host breaker: count it only when the detail blames the host.
+function noteHostLoginFailureIfRelevant(err, host) {
+  if (!isHostLoginFailure(extractImapError(err))) return { failures: 0, ms: 0 };
+  return noteHostLoginFailure(host);
 }
 
 // Decide whether a failed connect should be retried IPv4-only: only when it was a TIMEOUT (a stall
@@ -336,6 +370,73 @@ export function isAuthFailure(detail) {
 export function connectCooldownMs(failures) {
   const n = Math.max(1, failures);
   return Math.min(CONNECT_COOLDOWN_BASE_MS * (2 ** Math.min(n - 1, 5)), CONNECT_COOLDOWN_MAX_MS);
+}
+
+// ── Host-level login breaker ─────────────────────────────────────────────────────────────────
+//
+// A host that has stopped serving logins stops serving them to everyone on it.
+//
+// The per-account ladders (connectCooldown, secondaryCooldown) space ONE account's retries. On a
+// server where twenty-six accounts share an address, that is still twenty-six logins per cycle
+// into a host that is already saying no — which is how a burst becomes a block, and how a block
+// never clears. Observed on a reseller host that answers refused logins with a plaintext reply
+// ('SSL routines:tls_validate_record_header:wrong version number'): every account kept trying, so
+// nothing ever let the host recover, and the folder-status cycle that runs every ten seconds kept
+// the pressure up on its own.
+//
+// So the aggregate is capped here: after a streak of host-level failures, every account on that
+// host waits out one cooldown together, then a wave of attempts is allowed through to see whether
+// the host has recovered. Success clears it; another failure re-arms it longer.
+const HOST_LOGIN_FAILURE_THRESHOLD = 3;
+
+// 30s after the third failure in a row, then doubling, capped where the per-account ladder caps.
+// 0 below the threshold: one failure is the account's problem, not the host's.
+export function hostLoginCooldownMs(failures) {
+  if (failures < HOST_LOGIN_FAILURE_THRESHOLD) return 0;
+  const over = failures - HOST_LOGIN_FAILURE_THRESHOLD + 1;
+  return Math.min(CONNECT_COOLDOWN_BASE_MS * (2 ** (over - 1)), CONNECT_COOLDOWN_MAX_MS);
+}
+
+const hostLoginBackoff = new Map(); // host -> { failures, until }
+const hostLoginKey = (host) => String(host || '').toLowerCase();
+
+export function hostLoginBlockedMs(host, now = Date.now()) {
+  const entry = hostLoginBackoff.get(hostLoginKey(host));
+  return entry && now < entry.until ? entry.until - now : 0;
+}
+
+export function noteHostLoginFailure(host, now = Date.now()) {
+  const key = hostLoginKey(host);
+  const failures = (hostLoginBackoff.get(key)?.failures || 0) + 1;
+  const ms = hostLoginCooldownMs(failures);
+  // until = now when the streak is still short, so the count survives without blocking anyone.
+  hostLoginBackoff.set(key, { failures, until: now + ms });
+  return { failures, ms };
+}
+
+export function noteHostLoginSuccess(host) {
+  hostLoginBackoff.delete(hostLoginKey(host));
+}
+
+// Tests only: the breaker outlives an individual test's manager, as the host semaphore does.
+export function resetHostLoginBackoff() {
+  hostLoginBackoff.clear();
+}
+
+// A TLS handshake that got something other than TLS back: the host refused the connection at the
+// transport layer, before any IMAP conversation. A reseller or firewall answering with plaintext
+// (a block page) reads exactly like this, and so does a port that stopped speaking TLS.
+export function isTlsFailure(detail) {
+  return /ssl routines|wrong version number|eproto|tls handshake|sslv3/i.test(String(detail || ''));
+}
+
+// Whether a failure says something about the HOST rather than about this account or this message.
+// A rejected password is excluded deliberately: one wrong credential must never bench every other
+// account that shares the server.
+export function isHostLoginFailure(detail) {
+  const text = String(detail || '');
+  if (isAuthFailure(text)) return false;
+  return isConnectionRefusal(text) || isTlsFailure(text);
 }
 
 // ── Per-host persistent-connection budget (#379 Phase 2) ─────────────────────────────────────
@@ -3610,11 +3711,11 @@ export class ImapManager {
     } catch (err) {
       const detail = extractImapError(err);
       console.error(`Failed to connect ${logAccount(account)}:`, detail);
-      // On a connection-refusal/throttle, back this account off with growing delay so we
-      // stop hammering a provider that's at its limit. Other errors don't set a cooldown —
-      // the health check retries them normally.
+      // On a connection-refusal/throttle/TLS block, back this account off with growing delay so
+      // we stop hammering a provider that is at its limit or has stopped serving us. Other errors
+      // don't set a cooldown — the health check retries them normally.
       if (isAuthFailureFor(account, detail)) this._noteAuthFailure(account);
-      else if (isConnectionRefusal(detail)) this._noteConnectionRefusal(account);
+      else if (isHostLoginFailure(detail)) this._noteConnectionRefusal(account);
       await this._recordAccountError(account, detail);
       return false;
     } finally {
@@ -3745,7 +3846,7 @@ export class ImapManager {
       }
     } catch (err) {
       const detail = extractImapError(err);
-      const refused = isConnectionRefusal(detail);
+      const refused = isHostLoginFailure(detail);
       // Auth first: a rejected password is permanent until someone fixes it, so it takes the
       // long ladder rather than retrying every 30 seconds. Same order as connectAccount.
       if (isAuthFailureFor(account, detail)) this._noteAuthFailure(account);
@@ -4512,7 +4613,7 @@ export class ImapManager {
       // Invalid credentials on exactly such an account (#474), so that is not a theoretical
       // case, and it is the reverse of what this backoff is for: hold back the background
       // work, never the user's mail.
-      if (isAuthFailure(countDetail) || isConnectionRefusal(countDetail)) {
+      if (isAuthFailure(countDetail) || isHostLoginFailure(countDetail)) {
         this._noteSecondaryRefusal(account);
       }
       throw err;
@@ -6034,6 +6135,10 @@ export class ImapManager {
         } catch (err) {
           consecutiveErrors++;
           const detail = extractImapError(err);
+          // A plaintext answer where TLS was expected is the host turning us away, not this
+          // message: retrying the batch spends another login on a block and cannot succeed. End
+          // the run; the folder is picked up again once the host serves logins.
+          if (isTlsFailure(detail)) throw new Error(`backfill stopped: ${detail}`, { cause: err });
           // Discard the broken connection — openBfClient will reconnect next iteration
           if (connection.client) { try { connection.client.close(); } catch { /* already disconnected */ } connection.client = null; }
           connection.batches = cfg.batchesPerConn; // force reconnect
@@ -6097,10 +6202,10 @@ export class ImapManager {
       // site was missed when the other log sites were converted.
       const detail = extractImapError(err);
       console.error(`Backfill failed for ${logAccount(account)}/${folder}:`, detail);
-      // A refusal (or Yahoo's throttle-shaped AUTHENTICATE rejection) arms the shared
+      // A refusal, a TLS block (or Yahoo's throttle-shaped AUTHENTICATE rejection) arms the shared
       // secondary backoff, and the entry guard above then stops the REST of the folder walk
       // for this run instead of paying one refused login per remaining folder.
-      if (isConnectionRefusal(detail) || isAuthFailure(detail)) this._noteSecondaryRefusal(account);
+      if (isAuthFailure(detail) || isHostLoginFailure(detail)) this._noteSecondaryRefusal(account);
     } finally {
       // A walk's connection is closed once, by the walk; an isolated repair closes its own.
       if (!walk && connection.client) { try { connection.client.close(); } catch { /* already disconnected */ } }
