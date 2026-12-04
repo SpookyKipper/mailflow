@@ -170,6 +170,8 @@ MailFlow will be available on port 443 (HTTPS, self-signed certificate) and port
 
 **Optional — stay signed in longer:** a sign-in lasts 7 days without use, and each visit starts the count again. Each user can pick 7 to 90 days under Settings → Security. Set `SESSION_IDLE_DAYS` in `.env` (1 to 365) to change the default for users who haven't picked, then run `docker compose up -d` again. If your `docker-compose.yml` has no `SESSION_IDLE_DAYS` line, download it again with the first command in step 1, or the setting never reaches the backend.
 
+**Optional — control how much mail MailFlow fills in:** a backfill brings in mail the ordinary sync never sees, which makes it the heaviest thing MailFlow asks a mail server to do. Set `DISABLE_AUTO_BACKFILL=true` in `.env` and MailFlow never starts one on its own: no history walk at startup or on reconnect, no repair of a gap it notices. Each account then gets a **Backfill** button in Settings → Email accounts, so a backfill happens when you ask for that account. `BACKFILL_DAYS` limits how far back a backfill reaches, for example `BACKFILL_DAYS=90` for the last 90 days; empty means the whole mailbox. New mail keeps arriving either way. If your `docker-compose.yml` has no lines for these, download it again as in step 1, or the settings never reach the backend.
+
 If clients can reach MailFlow only through your proxy, also set `TRUST_PROXY_HOPS=2` in `.env`, so the login rate limit sees each client's address rather than the proxy's. Docker publishes `APP_PORT` and `APP_HTTP_PORT` on every interface, and firewalls such as ufw do not filter them, so first bind both to an address only your proxy can reach, for example `APP_HTTP_PORT=127.0.0.1:8080` and `APP_PORT=127.0.0.1:8443` for a proxy on the same host. Without that, leave `TRUST_PROXY_HOPS` unset: a client that connects directly could choose the address it is rate-limited and logged under. If your `docker-compose.yml` has no `TRUST_PROXY_HOPS` line, download it again with the first command in step 1, or the setting never reaches the backend.
 
 ### 4. Create your admin account
@@ -324,6 +326,8 @@ Edit `.env`. In addition to the required secrets, set these for a native install
 | `DATABASE_URL` | optional, e.g. `postgres://mailflow:password@localhost:5432/mailflow` |
 | `ENCRYPTION_KEY` | `openssl rand -hex 32` |
 | `SESSION_IDLE_DAYS` | optional, days a sign-in lasts without use, 1 to 365 (default `7`); users can pick 7 to 90 days in Settings |
+| `DISABLE_AUTO_BACKFILL` | optional, `true` stops MailFlow filling in older mail on its own; each account then has a Backfill button in its settings (default `false`) |
+| `BACKFILL_DAYS` | optional, how many days back a backfill reaches (e.g. `90`); empty means the whole mailbox |
 
 When `DATABASE_URL` is set, the backend connects with it alone and ignores `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD`. Connection parameters in the URL, such as `sslmode`, apply as written. The bundled `postgres` service in Docker Compose still takes its password from `DB_PASSWORD`.
 

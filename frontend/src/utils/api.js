@@ -389,6 +389,9 @@ export const api = {
   // { wait: true } answers with how the attempt went: { connection, code, error }.
   reconnectAccount: (id, { wait = false } = {}) => request('POST', `/accounts/${id}/reconnect${wait ? '?wait=1' : ''}`),
   reindexAccount: (id) => request('POST', `/accounts/${id}/reindex`),
+  // { automatic, days }: whether MailFlow backfills older mail on its own, and how far back a
+  // backfill reaches. A walk of every folder (reindexAccount) is what the Backfill button asks for.
+  getBackfillPolicy: () => request('GET', '/accounts/backfill-policy'),
   getFolders: (accountId) => request('GET', `/accounts/${accountId}/folders`),
   getAliases: (accountId) => request('GET', `/accounts/${accountId}/aliases`),
   addAlias: (accountId, data) => request('POST', `/accounts/${accountId}/aliases`, data),

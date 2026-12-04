@@ -80,6 +80,11 @@ services:
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       IMAP_MAX_PERSISTENT_PER_HOST: ${IMAP_MAX_PERSISTENT_PER_HOST:-}
+      # Mail backfill: DISABLE_AUTO_BACKFILL=true stops MailFlow filling in older mail
+      # unprompted (each account then has a Backfill button); BACKFILL_DAYS caps how far
+      # back a backfill reaches. See .env.example.
+      DISABLE_AUTO_BACKFILL: ${DISABLE_AUTO_BACKFILL:-}
+      BACKFILL_DAYS: ${BACKFILL_DAYS:-}
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-}
       SESSION_IDLE_DAYS: ${SESSION_IDLE_DAYS:-}
       # false stops offering MailFlow's built-in Microsoft app for personal accounts (#674).
