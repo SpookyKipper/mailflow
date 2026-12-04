@@ -735,7 +735,16 @@ const SNIPPET_BACKOFF_MAX_MS = 2 * 60 * 60 * 1000;
 // presence-only health check and never gets reconnected. Well above the max 120s sync
 // interval so it only fires on a genuine stall. Logged for diagnosis; auto-recovery is
 // deliberately deferred until the mechanism is confirmed from these logs.
-const STALE_SYNC_WARN_MS = 5 * 60 * 1000;
+export const STALE_SYNC_WARN_MS = 5 * 60 * 1000;
+
+// How long an account may go without a successful sync before the health check calls the
+// connection stale. Derived from the account's own cadence: a fixed five minutes described a
+// one-minute tick, and against a half-hour backstop it reports every healthy account as stale for
+// 25 minutes out of every 30. Half a cycle of slack on top of a whole one, so a single slow tick
+// is not enough to warn.
+export function staleSyncWarnMs(intervalMs) {
+  return Math.max(STALE_SYNC_WARN_MS, intervalMs * 1.5);
+}
 
 // The fastest sync interval the settings UI offers (AdminPanel's 15s/30s/60s/2min selector)
 // and the floor connectAllForUser accepts from user preferences. Anything that must not
@@ -762,6 +771,12 @@ const IDLE_MISS_WARN_STREAK = 3;
 // latency is ~this interval only when providers respond promptly; several simultaneously
 // unreachable servers can serialize-delay later accounts within a cycle.
 const STALENESS_CHECK_MS = 3 * 60 * 1000;
+
+// How often the probe may buy a genuinely fresh login for an account. Reusing a session the
+// account already holds answers the same question for free, but only a fresh one is proof that
+// the mailbox view itself is not frozen, so the independent check keeps happening — at 20
+// AUTHENTICATEs an hour per account it was the largest login source on a many-account install.
+const STALENESS_FRESH_LOGIN_MS = 30 * 60 * 1000;
 
 // How often a tick reconciles remote deletes. Deliberately independent of the tick interval: it
 // used to be "every 10th tick", which meant 10 minutes at a one-minute tick and 5 hours once the
@@ -3070,6 +3085,7 @@ export class ImapManager {
     this.lastUserActivity = new Map();      // accountId -> ms timestamp of last live body fetch
     this.syncTickCount = new Map(); // accountId -> successful sync ticks (for reconcile scheduling)
     this._lastReconcileAt = new Map(); // accountId -> ms of the last remote-delete reconcile
+    this._lastFreshProbeAt = new Map(); // accountId -> ms of the last genuinely fresh staleness probe
     this.lastSyncOkAt = new Map(); // accountId -> ms timestamp of last successful sync tick (staleness detection)
     this._flagDebounceTimers   = new Map(); // accountId -> debounce timer for flag-change syncs
     this._expungeDebounceTimers = new Map(); // accountId -> debounce timer for expunge reconciles
@@ -3100,7 +3116,7 @@ export class ImapManager {
         const result = await query(
           // imap_host/oauth_provider are needed for providerProfile() in the IDLE-invariant
           // check below; they are not credentials, so this stays a cheap non-secret query.
-          "SELECT id, email_address, imap_host, oauth_provider FROM email_accounts WHERE enabled = true AND protocol = 'imap'"
+          "SELECT id, user_id, email_address, imap_host, oauth_provider FROM email_accounts WHERE enabled = true AND protocol = 'imap'"
         );
         for (const row of result.rows) {
           // A poll-only account (per-host budget) holds no persistent connection by design; while
@@ -3127,7 +3143,10 @@ export class ImapManager {
             // reconnected. Warn so the condition is diagnosable from logs. Auto-recovery
             // is intentionally NOT done here yet — confirm the mechanism first.
             const last = this.lastSyncOkAt.get(row.id);
-            if (last && Date.now() - last > STALE_SYNC_WARN_MS) {
+            // Measured against how often this account is supposed to sync, not a fixed five
+            // minutes, or every IDLE-pushed account reads as stale between its backstop polls.
+            const warnAfter = staleSyncWarnMs(pollIntervalMs(row, this.userSyncIntervalMs.get(row.user_id)));
+            if (last && Date.now() - last > warnAfter) {
               const mins = Math.round((Date.now() - last) / 60000);
               console.warn(`Health check: ${logAccount(row)} connected but no successful sync in ${mins}m — possible stale connection`);
             }
@@ -3279,27 +3298,32 @@ export class ImapManager {
               } finally { lock.release(); }
             };
 
-            const overPool = providerProfile(account).secondaryOverPool === true;
+            // Reuse a session the account already holds whenever one is at hand; buy the genuinely
+            // independent check at most once per STALENESS_FRESH_LOGIN_MS. A fresh login every
+            // cycle was 20 AUTHENTICATEs an hour per account, against a server that counts them,
+            // to answer a question a NOOP and a SEARCH answer as well — the independent probe is
+            // for a frozen view, and a view does not freeze four times an hour.
+            const lastFresh = this._lastFreshProbeAt.get(accountId) || 0;
+            const independentDue = Date.now() - lastFresh >= STALENESS_FRESH_LOGIN_MS;
+            const overPool = !independentDue || providerProfile(account).secondaryOverPool === true;
 
             let missed = 0;
             if (overPool) {
               // Skip the cycle while the secondary backoff is armed and no pooled session
               // exists to reuse: a probe could only trigger a grow the gate will refuse.
               // With an idle pooled client the probe still runs — reuse costs no login and
-              // is the one thing a refusing provider keeps serving. Deliberately scoped to
-              // secondaryOverPool providers (review of round 5): everywhere else the probe
-              // keeps its round-4 behavior — a fresh login every cycle, ladder untouched —
-              // because letting a ladder that unrelated background refusals can arm
-              // suppress the deaf-IDLE check would trade recovery latency on EVERY
-              // provider for a leak only session-limited providers have.
+              // is the one thing a refusing provider keeps serving.
               if (this._secondaryConnectBlocked(accountId)
                 && !hasIdlePooledClient(connectionPools, accountId)) continue;
-              // Session-limited provider: probe over the shared body pool (one session on
-              // Yahoo, serialized by the pool itself). A grow, if the pool is empty, goes
-              // through acquirePooledClient's gate, which owns the ladder arming/clearing —
-              // so this path deliberately never touches the ladder. Acquired OUTSIDE the
-              // command deadline: acquire has its own bounded timeout, and racing it would
-              // strand an abandoned waiter in the pool queue for the full acquire window.
+              // Probe over the shared body pool. The session is independent of the persistent
+              // connection, so the question the probe asks — does the server hold mail the sync
+              // missed — keeps its meaning; what it cannot prove is that the view itself is not
+              // frozen, which is why the fresh login above still happens on its own slow clock.
+              // A grow, if the pool is empty, goes through acquirePooledClient's gate, which owns
+              // the ladder arming/clearing — so this path deliberately never touches the ladder.
+              // Acquired OUTSIDE the command deadline: acquire has its own bounded timeout, and
+              // racing it would strand an abandoned waiter in the pool queue for the full
+              // acquire window.
               const pooledProbe = await acquirePooledClient(account);
               try {
                 missed = await raceTimeout(probeInbox(pooledProbe), 25000, 'Staleness probe');
@@ -3318,6 +3342,7 @@ export class ImapManager {
               }
             } else {
               let probe = null;
+              this._lastFreshProbeAt.set(accountId, Date.now());
               try {
                 // Genuinely fresh login — NOT withFreshClient/pool, which can share the
                 // frozen mailbox view. Token refresh and host/DNS resolution are bounded
@@ -3795,6 +3820,7 @@ export class ImapManager {
     this.syncThrottleSkips.delete(accountId);
     this.syncTickCount.delete(accountId);
     this._lastReconcileAt.delete(accountId);
+    this._lastFreshProbeAt.delete(accountId);
     this.lastSyncOkAt.delete(accountId);
     // The streak describes one client's IDLE state; a reconnect gets a fresh client and must
     // start from zero, or a warning could carry over and fire against a healthy connection.
