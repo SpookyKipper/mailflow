@@ -1,5 +1,6 @@
 import { publicFolderCounts } from '../services/folderStatus.js';
 import { autoBackfillDisabled, backfillDays } from '../services/backfillPolicy.js';
+import { pollIntervalMs } from '../services/providers.js';
 import { Router } from 'express';
 import { query } from '../services/db.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -540,15 +541,18 @@ router.delete('/:id/aliases/:aliasId', async (req, res) => {
 
 router.get('/:id/folders', async (req, res) => {
   const { id } = req.params;
-  if (!(await findOwnedAccount(req.session.userId, id, { columns: 'id' }))) return res.status(404).json({ error: 'Account not found' });
+  const account = await findOwnedAccount(req.session.userId, id, { columns: 'id, imap_host, oauth_provider' });
+  if (!account) return res.status(404).json({ error: 'Account not found' });
 
   const result = await query(
     'SELECT * FROM folders WHERE account_id = $1 ORDER BY path',
     [id]
   );
-  // Freshness depends on how long this account's rotation takes, so every row needs the count.
+  // Freshness depends on how long this account's rotation takes, so every row needs both the
+  // folder count and the cadence the rotation runs at.
   const selectableFolders = result.rows.filter(row => !row.no_select).length;
-  res.json(result.rows.map(row => publicFolderCounts(row, Date.now(), { selectableFolders })));
+  const intervalMs = pollIntervalMs(account);
+  res.json(result.rows.map(row => publicFolderCounts(row, Date.now(), { selectableFolders, intervalMs })));
 });
 
 // Whether MailFlow backfills older mail on its own, and how far back a backfill reaches. The

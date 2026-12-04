@@ -239,4 +239,30 @@ describe('freshness allowance tracks the rotation the monitor actually performs'
     expect(publicFolderCounts(row, 200000, { selectableFolders: 16 }).counts_stale).toBe(false);
     expect(publicFolderCounts(row, 200000, { selectableFolders: 6 }).counts_stale).toBe(true);
   });
+  it("scales the allowance with the account's cadence, not the old fixed minute", () => {
+    // A provider that pushes new mail is counted on a slow backstop. Judged against the
+    // three-minute window it would report every count stale from one cycle to the next, which the
+    // sidebar draws as a permanent warning and the unified inbox as never complete.
+    const slow = 30 * 60 * 1000;
+    const row = { path: 'INBOX', server_counts_at: new Date(0), server_total_count: '1', server_unread_count: '0' };
+    expect(publicFolderCounts(row, 20 * 60 * 1000).counts_stale).toBe(true);
+    expect(publicFolderCounts(row, 20 * 60 * 1000, { intervalMs: slow }).counts_stale).toBe(false);
+    expect(publicFolderCounts(row, Math.round(slow * 1.6), { intervalMs: slow }).counts_stale).toBe(true);
+  });
+  it("grows a rotating folder's allowance with the cadence too", () => {
+    const rotationMs = Math.ceil(15 / (STATUS_FOLDER_BATCH - 1)) * 30 * 60 * 1000;
+    expect(folderStaleMs(16, 30 * 60 * 1000)).toBeGreaterThan(rotationMs);
+    expect(folderStaleMs(16, 30 * 60 * 1000)).toBeGreaterThan(folderStaleMs(16));
+  });
+  it("waits out the account's own cadence between passes", async () => {
+    query.mockResolvedValue({ rows: [{ path: 'INBOX' }] });
+    const withClient = vi.fn().mockResolvedValue(undefined);
+    const monitor = new FolderStatusMonitor({
+      withClient, enqueueSync: vi.fn(), broadcast: vi.fn(), intervalMsFor: () => 30 * 60 * 1000,
+    });
+    const a = { id: 'a' };
+    await monitor.refresh(a);
+    await monitor.refresh(a);
+    expect(withClient).toHaveBeenCalledTimes(1);
+  });
 });

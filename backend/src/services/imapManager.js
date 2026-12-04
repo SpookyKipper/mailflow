@@ -31,9 +31,9 @@ import { mimeToExtension, standardImageType, rasterImageTypeOfName, sniffImageTy
 import { truncateFilename } from '../utils/contentDisposition.js';
 import { BLOCK, WARN } from './attachmentExtensions.js';
 import { randomBytes, randomUUID } from 'crypto';
-import { PROVIDERS, providerProfile } from './providers.js';
+import { PROVIDERS, providerProfile, effectiveSyncIntervalMs, pollIntervalMs } from './providers.js';
 import { autoBackfillDisabled, backfillSearch, backfillSince } from './backfillPolicy.js';
-export { PROVIDERS, providerProfile };
+export { PROVIDERS, providerProfile, effectiveSyncIntervalMs, pollIntervalMs };
 
 
 // Shorthand for log lines — keeps domain visible while masking the local part.
@@ -84,8 +84,16 @@ const hostConnectSem = createKeyedSemaphore(CONNECT_CONCURRENCY_PER_HOST);
 // host, retry once forcing IPv4-only, which sidesteps the stalled IPv6 handshake. Only a timeout
 // triggers the retry — refusals / auth / cert errors are not a family problem, so they propagate
 // unchanged. Returns a connected client the caller owns (it attaches its own 'close'/idle listeners).
-async function connectImapClient(account, resolved, cfgOpts, timeoutMs, label) {
+export async function connectImapClient(account, resolved, cfgOpts, timeoutMs, label) {
   const host = (account.imap_host || '').toLowerCase();
+  // The host-level breaker, before any socket: when a server has stopped serving logins, every
+  // account on it failing separately multiplies the pressure that keeps it closed (see
+  // hostLoginCooldownMs). "temporarily" so callers classify this as a refusal and hold their own
+  // ladder too.
+  const blockedMs = hostLoginBlockedMs(host);
+  if (blockedMs > 0) {
+    throw new Error(`${host} is temporarily unavailable: logins are being refused, cooling down ${Math.ceil(blockedMs / 1000)}s`);
+  }
   let sawRefusal = false; // a provider refusal ('Connection not available' etc.) fired mid-attempt
   const attempt = async (res, tag) => {
     const client = new ImapFlow(makeClientCfg(account, res, cfgOpts));
@@ -125,19 +133,47 @@ async function connectImapClient(account, resolved, cfgOpts, timeoutMs, label) {
     }
     return client;
   };
+  // Count a failure against the host only when it is the host's fault (a refusal, a TLS block),
+  // never a rejected password: one wrong credential must not bench every other account there.
+  const noteFailure = (err) => {
+    const { failures, ms } = noteHostLoginFailureIfRelevant(err, host);
+    if (ms > 0) {
+      console.warn(`Logins to ${host} refused ${failures} times in a row; holding the whole host back for ${Math.round(ms / 1000)}s`);
+    }
+  };
   try {
-    return await attempt(resolved, label);
+    const client = await attempt(resolved, label);
+    noteHostLoginSuccess(host);
+    return client;
   } catch (err) {
     // Skip the IPv4 fallback when the provider REFUSED (a connection-limit / throttle, not an IPv6
     // stall): a second attempt just piles on pressure and doubles the delay — let the refusal
     // propagate so the caller's cooldown backs off (#384). Otherwise retry IPv4-only for a wedged
     // IPv6 TLS handshake (#382).
-    if (!shouldRetryIPv4(err?.message, resolved.addresses, sawRefusal)) throw err;
+    if (!shouldRetryIPv4(err?.message, resolved.addresses, sawRefusal)) {
+      noteFailure(err);
+      throw err;
+    }
     const v4 = resolved.addresses.filter(a => !a.includes(':'));
     console.warn(`IMAP connect stalled for ${logAccount(account)} (${label}); retrying IPv4-only`);
     const v4Resolved = { ...resolved, addresses: v4, host: v4[0], lookup: createPinnedLookup(v4) };
-    return await attempt(v4Resolved, `${label} IPv4-retry`);
+    try {
+      const client = await attempt(v4Resolved, `${label} IPv4-retry`);
+      noteHostLoginSuccess(host);
+      return client;
+    } catch (retryErr) {
+      noteFailure(retryErr);
+      throw retryErr;
+    }
   }
+}
+
+// The failure-side half of the host breaker: count it only when the detail blames the host, and
+// let a TLS block pick the lockout scale that matches it.
+function noteHostLoginFailureIfRelevant(err, host) {
+  const detail = extractImapError(err);
+  if (!isHostLoginFailure(detail)) return { failures: 0, ms: 0 };
+  return noteHostLoginFailure(host, Date.now(), { tls: isTlsFailure(detail) });
 }
 
 // Decide whether a failed connect should be retried IPv4-only: only when it was a TIMEOUT (a stall
@@ -336,6 +372,82 @@ export function isAuthFailure(detail) {
 export function connectCooldownMs(failures) {
   const n = Math.max(1, failures);
   return Math.min(CONNECT_COOLDOWN_BASE_MS * (2 ** Math.min(n - 1, 5)), CONNECT_COOLDOWN_MAX_MS);
+}
+
+// ── Host-level login breaker ─────────────────────────────────────────────────────────────────
+//
+// A host that has stopped serving logins stops serving them to everyone on it.
+//
+// The per-account ladders (connectCooldown, secondaryCooldown) space ONE account's retries. On a
+// server where twenty-six accounts share an address, that is still twenty-six logins per cycle
+// into a host that is already saying no — which is how a burst becomes a block, and how a block
+// never clears. Observed on a reseller host that answers refused logins with a plaintext reply
+// ('SSL routines:tls_validate_record_header:wrong version number'): every account kept trying, so
+// nothing ever let the host recover, and the folder-status cycle that runs every ten seconds kept
+// the pressure up on its own.
+//
+// So the aggregate is capped here: after a streak of host-level failures, every account on that
+// host waits out one cooldown together, then a wave of attempts is allowed through to see whether
+// the host has recovered. Success clears it; another failure re-arms it longer.
+const HOST_LOGIN_FAILURE_THRESHOLD = 3;
+
+// A host that answers a login with plaintext where TLS was expected has not merely throttled us: it
+// has stopped speaking TLS to this address, and the operators of the one we have logs from keep
+// that up for about an hour. Retrying into it is what extends it, so a TLS streak starts at fifteen
+// minutes and doubles to an hour rather than the 30 seconds a busy-but-healthy provider gets.
+const HOST_TLS_LOCKOUT_BASE_MS = 15 * 60 * 1000;
+const HOST_TLS_LOCKOUT_MAX_MS = 60 * 60 * 1000;
+
+// 30s after the third failure in a row (fifteen minutes when the failures were TLS blocks), then
+// doubling, capped for each kind. 0 below the threshold: one failure is the account's problem,
+// not the host's.
+export function hostLoginCooldownMs(failures, { tls = false } = {}) {
+  if (failures < HOST_LOGIN_FAILURE_THRESHOLD) return 0;
+  const over = failures - HOST_LOGIN_FAILURE_THRESHOLD + 1;
+  if (tls) return Math.min(HOST_TLS_LOCKOUT_BASE_MS * (2 ** (over - 1)), HOST_TLS_LOCKOUT_MAX_MS);
+  return Math.min(CONNECT_COOLDOWN_BASE_MS * (2 ** (over - 1)), CONNECT_COOLDOWN_MAX_MS);
+}
+
+const hostLoginBackoff = new Map(); // host -> { failures, until }
+const hostLoginKey = (host) => String(host || '').toLowerCase();
+
+export function hostLoginBlockedMs(host, now = Date.now()) {
+  const entry = hostLoginBackoff.get(hostLoginKey(host));
+  return entry && now < entry.until ? entry.until - now : 0;
+}
+
+export function noteHostLoginFailure(host, now = Date.now(), { tls = false } = {}) {
+  const key = hostLoginKey(host);
+  const failures = (hostLoginBackoff.get(key)?.failures || 0) + 1;
+  const ms = hostLoginCooldownMs(failures, { tls });
+  // until = now when the streak is still short, so the count survives without blocking anyone.
+  hostLoginBackoff.set(key, { failures, until: now + ms });
+  return { failures, ms };
+}
+
+export function noteHostLoginSuccess(host) {
+  hostLoginBackoff.delete(hostLoginKey(host));
+}
+
+// Tests only: the breaker outlives an individual test's manager, as the host semaphore does.
+export function resetHostLoginBackoff() {
+  hostLoginBackoff.clear();
+}
+
+// A TLS handshake that got something other than TLS back: the host refused the connection at the
+// transport layer, before any IMAP conversation. A reseller or firewall answering with plaintext
+// (a block page) reads exactly like this, and so does a port that stopped speaking TLS.
+export function isTlsFailure(detail) {
+  return /ssl routines|wrong version number|eproto|tls handshake|sslv3/i.test(String(detail || ''));
+}
+
+// Whether a failure says something about the HOST rather than about this account or this message.
+// A rejected password is excluded deliberately: one wrong credential must never bench every other
+// account that shares the server.
+export function isHostLoginFailure(detail) {
+  const text = String(detail || '');
+  if (isAuthFailure(text)) return false;
+  return isConnectionRefusal(text) || isTlsFailure(text);
 }
 
 // ── Per-host persistent-connection budget (#379 Phase 2) ─────────────────────────────────────
@@ -640,6 +752,11 @@ const IDLE_MISS_WARN_STREAK = 3;
 // latency is ~this interval only when providers respond promptly; several simultaneously
 // unreachable servers can serialize-delay later accounts within a cycle.
 const STALENESS_CHECK_MS = 3 * 60 * 1000;
+
+// How often a tick reconciles remote deletes. Deliberately independent of the tick interval: it
+// used to be "every 10th tick", which meant 10 minutes at a one-minute tick and 5 hours once the
+// backstop cadence made the tick half an hour.
+const RECONCILE_DELETES_INTERVAL_MS = 10 * 60 * 1000;
 
 // A sync tick that has been running longer than this is "hung" (half-open connection) —
 // a normal INBOX sync fetches 20 messages, envelope/flags only, and completes in a few
@@ -1688,10 +1805,32 @@ export async function* fetchBackfillBatch(client, uids, fetchQuery) {
   }
 }
 
-export function effectiveSyncIntervalMs(account, requestedMs) {
-  const profile = providerProfile(account);
-  if (profile.maxSyncIntervalMs) return Math.min(requestedMs, profile.maxSyncIntervalMs);
-  return requestedMs;
+// Where in its interval an account's first periodic check falls. Stable for the life of the
+// account, which is the property that matters: the old jitter was a random 0-30s, and that is a
+// spread only when the interval IS 30 seconds. Against a half-hour interval it is a collision of
+// the whole fleet inside the same half-minute, re-rolled on every restart so the one moment the
+// accounts are guaranteed to arrive together is the moment they are all reconnecting. FNV-1a over
+// the account id keeps the phase fixed across restarts and uniform enough across a fleet.
+export function pollPhaseMs(accountId, intervalMs) {
+  if (!(intervalMs > 0) || accountId == null) return 0;
+  const s = String(accountId);
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) % intervalMs;
+}
+
+// Below this the fleet is spread inside a window this wide (and a stable phase would be
+// indistinguishable from a random one); above it, across the whole interval.
+const STARTUP_JITTER_WINDOW_MS = 30 * 1000;
+
+// First fire for a periodic check: spread across the interval when that interval is long, inside
+// a half-minute when it is short.
+export function firstPollDelayMs(accountId, intervalMs) {
+  if (intervalMs > 4 * STARTUP_JITTER_WINDOW_MS) return pollPhaseMs(accountId, intervalMs);
+  return Math.floor(Math.random() * Math.min(intervalMs, STARTUP_JITTER_WINDOW_MS));
 }
 
 // Delay before each successive account connect at startup, to keep the initial burst under a
@@ -2847,9 +2986,12 @@ export class ImapManager {
     this._statusSyncBackoff = new Map();
     this._statusAccountTimers = new Map();
     this.folderStatusMonitor = new FolderStatusMonitor({
-      withClient: (account, fn) => this._withCountClient(account, fn),
+      withClient: (account, fn) => this._withCountClient(account, fn, { borrow: true }),
       enqueueSync: (account, path, status) => this._queueObservedFolder(account, path, status),
       broadcast: (event, userId) => this.broadcast(event, userId),
+      // The count sweep rides the same cadence as the account's INBOX poll: it is the pass that
+      // costs six STATUS commands and, through _queueObservedFolder, the fresh logins.
+      intervalMsFor: (account) => pollIntervalMs(account, this.userSyncIntervalMs.get(account.user_id)),
     });
     this._folderStatusTimer = setInterval(() => {
       query("SELECT * FROM email_accounts WHERE enabled AND protocol='imap'")
@@ -2912,8 +3054,10 @@ export class ImapManager {
     this.snippetIndexerRunning = new Set(); // accountId — prevent duplicate snippet-index runs
     this.snippetStructureFirst = new Set(); // accountId: the server refuses guessed body parts (Proton Mail Bridge, #768)
     this.snippetBackoff = new Map();        // imap_host -> { failures, until } circuit breaker (host-level: a per-host connection limit hits every account on that host, so back them all off together)
+    this._pollOnlyClients = new Map();      // accountId -> the session a poll tick is using right now (see _withCountClient)
     this.lastUserActivity = new Map();      // accountId -> ms timestamp of last live body fetch
     this.syncTickCount = new Map(); // accountId -> successful sync ticks (for reconcile scheduling)
+    this._lastReconcileAt = new Map(); // accountId -> ms of the last remote-delete reconcile
     this.lastSyncOkAt = new Map(); // accountId -> ms timestamp of last successful sync tick (staleness detection)
     this._flagDebounceTimers   = new Map(); // accountId -> debounce timer for flag-change syncs
     this._expungeDebounceTimers = new Map(); // accountId -> debounce timer for expunge reconciles
@@ -3575,10 +3719,12 @@ export class ImapManager {
         });
       }
 
-      // Backfill uses its OWN connection so it doesn't block the sync connection.
-      // backfillAllFolders runs INBOX first, then all other known folders sequentially.
+      // Backfill uses its OWN connection so it doesn't block the sync connection, and it covers
+      // INBOX only: that is the mailbox being read, and connecting an account is not a reason to
+      // buy a login for every other folder it happens to have. The rest fill in when someone
+      // opens them (backfillFolderOnView), bounded by the same window.
       if (shouldBackfill) {
-        this.backfillAllFolders(account).catch(err =>
+        this.backfillAllFolders(account, { only: 'INBOX' }).catch(err =>
           // Same reason as the per-folder catch below: an IMAP rejection arriving here would
           // otherwise read 'Command failed'. extractImapError falls back to err.message, so
           // the non-IMAP errors that usually land here are unchanged.
@@ -3588,8 +3734,7 @@ export class ImapManager {
         logger.debug(`Backfill deferred on connect for ${logAccount(account)} — account already has cached mail`);
       }
 
-      const intervalMs = this.userSyncIntervalMs.get(account.user_id) || 60000;
-      this._startSyncInterval(account, intervalMs);
+      this._startSyncInterval(account, this.userSyncIntervalMs.get(account.user_id));
       // Arm any plugin-declared background sync ticks whose isActive gate accepts this account
       // (e.g. GTD's label-folder tick when gtd_enabled). A plugin with no active tick for this
       // account starts no timer at all, so ticks stay inert when nobody uses the feature.
@@ -3610,11 +3755,11 @@ export class ImapManager {
     } catch (err) {
       const detail = extractImapError(err);
       console.error(`Failed to connect ${logAccount(account)}:`, detail);
-      // On a connection-refusal/throttle, back this account off with growing delay so we
-      // stop hammering a provider that's at its limit. Other errors don't set a cooldown —
-      // the health check retries them normally.
+      // On a connection-refusal/throttle/TLS block, back this account off with growing delay so
+      // we stop hammering a provider that is at its limit or has stopped serving us. Other errors
+      // don't set a cooldown — the health check retries them normally.
       if (isAuthFailureFor(account, detail)) this._noteAuthFailure(account);
-      else if (isConnectionRefusal(detail)) this._noteConnectionRefusal(account);
+      else if (isHostLoginFailure(detail)) this._noteConnectionRefusal(account);
       await this._recordAccountError(account, detail);
       return false;
     } finally {
@@ -3637,6 +3782,7 @@ export class ImapManager {
     }
     this.syncThrottleSkips.delete(accountId);
     this.syncTickCount.delete(accountId);
+    this._lastReconcileAt.delete(accountId);
     this.lastSyncOkAt.delete(accountId);
     // The streak describes one client's IDLE state; a reconnect gets a fresh client and must
     // start from zero, or a warning could carry over and fire against a healthy connection.
@@ -3721,6 +3867,9 @@ export class ImapManager {
       const fresh = await raceTimeout(ensureFreshToken(account), 15000, 'Poll-only token refresh');
       const { resolved, policy } = await raceTimeout(resolveAccountHost(fresh), 15000, 'Poll-only host resolve');
       client = await connectImapClient(fresh, resolved, { enableIdle: false, policy }, 30000, 'Poll-only connect');
+      // Lend this session to the folder-status pass while it is open, so the account costs one
+      // login per poll instead of two (see _withCountClient).
+      this._pollOnlyClients.set(account.id, client);
 
       const folderMs = this.userFolderSyncIntervalMs.has(account.user_id)
         ? this.userFolderSyncIntervalMs.get(account.user_id)
@@ -3745,7 +3894,7 @@ export class ImapManager {
       }
     } catch (err) {
       const detail = extractImapError(err);
-      const refused = isConnectionRefusal(detail);
+      const refused = isHostLoginFailure(detail);
       // Auth first: a rejected password is permanent until someone fixes it, so it takes the
       // long ladder rather than retrying every 30 seconds. Same order as connectAccount.
       if (isAuthFailureFor(account, detail)) this._noteAuthFailure(account);
@@ -3758,6 +3907,9 @@ export class ImapManager {
       // sidebar green would be silent degradation of exactly the kind this project avoids.
       if (refused || isAuthFailureFor(account, detail)) await this._recordAccountError(account, detail);
     } finally {
+      // The session stops being the one a status pass may borrow before it is closed, so nothing
+      // hands a dying connection to the next cycle.
+      if (this._pollOnlyClients.get(account.id) === client) this._pollOnlyClients.delete(account.id);
       // close(), not logout(): LOGOUT is a command and queues behind whatever wedged the
       // transport, and the semaphore slot and sync guard below are only released after it.
       // A hung logout here stalls background work for every account on this host. Same
@@ -4153,9 +4305,12 @@ export class ImapManager {
         });
       }
 
-      // Reconcile remote deletes every 10 successful ticks (~10 min at 60 s interval).
-      // Uses a pooled connection so it never blocks the sync client.
-      if (ticks % 10 === 0) {
+      // Reconcile remote deletes on its own clock rather than every 10th tick: the tick is no
+      // longer a fixed minute, and counting ticks would have quietly stretched this from 10
+      // minutes to 5 hours on the backstop cadence. Uses a pooled connection so it never blocks
+      // the sync client.
+      if (Date.now() - (this._lastReconcileAt.get(account.id) || 0) >= RECONCILE_DELETES_INTERVAL_MS) {
+        this._lastReconcileAt.set(account.id, Date.now());
         setImmediate(() => {
           this.reconcileDeletes(syncAccount).catch(err =>
             console.error(`Reconcile error for ${logAccount(syncAccount)}:`, err.message)
@@ -4344,11 +4499,12 @@ export class ImapManager {
   }
 
   _startSyncInterval(account, ms) {
-    ms = effectiveSyncIntervalMs(account, ms);
-    // Stagger the first tick by a random offset within [0, min(ms, 30s)] so that
-    // many accounts starting simultaneously (e.g. after a container restart) don't
-    // all hit their mail servers at the same instant.
-    const jitter = Math.floor(Math.random() * Math.min(ms, 30000));
+    // undefined means "nobody chose one", which is a different question from "the default":
+    // an IDLE-pushed account polls on the slow backstop, the settings UI's 15s-2min choice wins.
+    ms = pollIntervalMs(account, ms);
+    // Stagger the first tick so many accounts starting together do not hit one server at the
+    // same instant. Across the whole interval, not a random 30 seconds: see firstPollDelayMs.
+    const jitter = firstPollDelayMs(account.id, ms);
     const t = setTimeout(() => {
       if (!this.syncIntervals.has(account.id)) return; // disconnected during jitter window
       this._syncTick(account);
@@ -4460,8 +4616,32 @@ export class ImapManager {
     }, 5000));
   }
 
-  async _withCountClient(account, fn) {
+  // The session an account already has open, if any: its persistent sync connection, or the one
+  // a poll tick is using right now. Both are already authenticated, so asking a question on one
+  // costs nothing the host counts.
+  _liveStatusClient(account) {
+    const persistent = this.connections.get(account.id);
+    if (persistent?.usable) return persistent;
+    const polling = this._pollOnlyClients.get(account.id);
+    return polling?.usable ? polling : null;
+  }
+
+  // `borrow`: the caller may run on a session the account already has open. The STATUS rotation
+  // sets it, because a fresh login per account per minute is what a host counts and what a
+  // per-IP limit is spent on — one session per account is how a desktop client stays under it.
+  async _withCountClient(account, fn, { borrow = false } = {}) {
     const host = (account.imap_host || '').toLowerCase();
+    const live = borrow ? this._liveStatusClient(account) : null;
+    if (live) {
+      // A long-lived session's view of its selected mailbox can be frozen (Yahoo answers STATUS
+      // of it from that view), so refresh it once before the pass asks about it. One NOOP, no
+      // login. The session belongs to its owner: this path neither closes it nor arms a ladder
+      // with its failures.
+      try { if (live.mailbox) await refreshSelectedMailbox(live); } catch (err) {
+        throw new Error(`Live session refresh (NOOP) failed: ${extractImapError(err)}`, { cause: err });
+      }
+      return await fn(live);
+    }
     // Session-limited provider (#474 round 5): run the folder-status pass over the shared
     // body pool (one session on Yahoo) instead of a fresh login per cycle — the fresh path
     // below was refused, re-armed its ladder, and retried at the ~16-minute cap forever
@@ -4512,7 +4692,7 @@ export class ImapManager {
       // Invalid credentials on exactly such an account (#474), so that is not a theoretical
       // case, and it is the reverse of what this backoff is for: hold back the background
       // work, never the user's mail.
-      if (isAuthFailure(countDetail) || isConnectionRefusal(countDetail)) {
+      if (isAuthFailure(countDetail) || isHostLoginFailure(countDetail)) {
         this._noteSecondaryRefusal(account);
       }
       throw err;
@@ -4561,6 +4741,12 @@ export class ImapManager {
     let expired = false;
     let flagsCovered = false;
     let storedFlagModseq = null;
+    // Borrow the account's own session. A fresh login per folder was the single largest source of
+    // AUTHENTICATEs on a many-account install: the count sweep re-verifies every folder on a
+    // 15-minute floor, so a 20-folder account bought one login a minute, forever, against the
+    // same server that was already refusing the excess. The pass itself is unchanged — it just
+    // runs over the session that is open anyway, which costs an interrupted IDLE rather than a
+    // handshake. It never closes the session and never arms a ladder with its failures.
     await this._withCountClient(account, async client => {
       // Entire operation is bounded and the finally in _withCountClient destroys a hung transport.
       try { await raceTimeout((async () => {
@@ -4778,7 +4964,7 @@ export class ImapManager {
           complete = !missing;
         } finally { lock.release(); }
       })(), 60000, 'Folder integrity sync'); } finally { expired = true; }
-    });
+    }, { borrow: true });
     if (missing) {
       if (autoBackfillDisabled()) {
         // No backfill nobody asked for, but not in silence either: a gap that stays open is mail
@@ -6034,6 +6220,10 @@ export class ImapManager {
         } catch (err) {
           consecutiveErrors++;
           const detail = extractImapError(err);
+          // A plaintext answer where TLS was expected is the host turning us away, not this
+          // message: retrying the batch spends another login on a block and cannot succeed. End
+          // the run; the folder is picked up again once the host serves logins.
+          if (isTlsFailure(detail)) throw new Error(`backfill stopped: ${detail}`, { cause: err });
           // Discard the broken connection — openBfClient will reconnect next iteration
           if (connection.client) { try { connection.client.close(); } catch { /* already disconnected */ } connection.client = null; }
           connection.batches = cfg.batchesPerConn; // force reconnect
@@ -6097,10 +6287,10 @@ export class ImapManager {
       // site was missed when the other log sites were converted.
       const detail = extractImapError(err);
       console.error(`Backfill failed for ${logAccount(account)}/${folder}:`, detail);
-      // A refusal (or Yahoo's throttle-shaped AUTHENTICATE rejection) arms the shared
+      // A refusal, a TLS block (or Yahoo's throttle-shaped AUTHENTICATE rejection) arms the shared
       // secondary backoff, and the entry guard above then stops the REST of the folder walk
       // for this run instead of paying one refused login per remaining folder.
-      if (isConnectionRefusal(detail) || isAuthFailure(detail)) this._noteSecondaryRefusal(account);
+      if (isAuthFailure(detail) || isHostLoginFailure(detail)) this._noteSecondaryRefusal(account);
     } finally {
       // A walk's connection is closed once, by the walk; an isolated repair closes its own.
       if (!walk && connection.client) { try { connection.client.close(); } catch { /* already disconnected */ } }
@@ -6157,13 +6347,14 @@ export class ImapManager {
 
   // Fetch headers-only from IMAP for messages that have is_bulk IS NULL and update them.
   // Called at the end of backfillAllFolders so a manual reindex evaluates existing mail.
-  async refreshBulkFlags(account) {
+  async refreshBulkFlags(account, { only = null } = {}) {
     const nullResult = await query(
       `SELECT id, uid, folder FROM messages
        WHERE account_id = $1 AND is_bulk IS NULL AND is_deleted = false
+         AND ($2::text IS NULL OR folder = $2)
        ORDER BY folder, uid DESC
        LIMIT 5000`,
-      [account.id]
+      [account.id, only]
     );
     if (nullResult.rows.length === 0) return;
 
@@ -6233,7 +6424,11 @@ export class ImapManager {
   // The walk borrows one connection to every folder and skips the ones that cannot have changed
   // (backfillUnchanged), because the alternative — a login, a SELECT and a SEARCH per folder — is
   // how an account with fifteen folders spent thirty logins to discover it had nothing to do.
-  async backfillAllFolders(account, { manual = false } = {}) {
+  // `only` bounds the walk to one folder. INBOX is the only folder an unprompted walk visits: it
+  // is the mailbox the user reads, and walking every folder on every account is what made a
+  // restart cost one login per folder per account. The rest are filled in when someone opens them
+  // (backfillFolderOnView), still bounded by BACKFILL_DAYS.
+  async backfillAllFolders(account, { manual = false, only = null } = {}) {
     if (this.backfillAllRunning.has(account.id)) return;
     this.backfillAllRunning.add(account.id);
     const host = (account.imap_host || '').toLowerCase();
@@ -6266,13 +6461,17 @@ export class ImapManager {
         [account.id]
       );
       const rows = new Map(folderResult.rows.map(row => [row.path, row]));
-      const order = ['INBOX'];
-      for (const { path } of folderResult.rows) {
-        if (path === 'INBOX') continue;
-        const pathLower = path.toLowerCase();
-        if (skipFolderPatterns.some(pat => pathLower.includes(pat))) continue;
-        if (skipFolderNames.includes(pathLower)) continue;
-        order.push(path);
+      // A folder named by `only` is walked even when the account has no row for it yet, which is
+      // what a folder opened moments after it appeared needs; the watermark does the skipping.
+      const order = only === null ? ['INBOX'] : [only];
+      if (only === null) {
+        for (const { path } of folderResult.rows) {
+          if (path === 'INBOX') continue;
+          const pathLower = path.toLowerCase();
+          if (skipFolderPatterns.some(pat => pathLower.includes(pat))) continue;
+          if (skipFolderNames.includes(pathLower)) continue;
+          order.push(path);
+        }
       }
 
       for (const path of order) {
@@ -6304,7 +6503,9 @@ export class ImapManager {
         && (await query('SELECT id FROM email_accounts WHERE id = $1 AND enabled', [account.id])).rows.length > 0;
       if (canLogIn) {
         // Both run as background jobs after the complete signal — neither should block the UI.
-        this.refreshBulkFlags(account).catch(err =>
+        // Scoped to the folders this walk touched: an INBOX-only walk must not follow up by
+        // opening a connection per folder, which is the same churn in a different costume.
+        this.refreshBulkFlags(account, { only }).catch(err =>
           console.warn(`Bulk flag refresh failed for ${logAccount(account)}:`, err.message)
         );
         this.startSnippetIndexer(account).catch(err =>
@@ -6927,6 +7128,30 @@ export class ImapManager {
       return await task;
     } finally {
       if (this.onDemandSyncing.get(key) === entry) this.onDemandSyncing.delete(key);
+    }
+  }
+
+  // Fill in a folder's history the first time someone opens it. An unprompted walk only covers
+  // INBOX, so this is what makes the rest of the mailbox reachable: the walk is bounded by
+  // BACKFILL_DAYS like any other, and the watermark means it happens once rather than on every
+  // open. Someone opening a folder is a request, so DISABLE_AUTO_BACKFILL does not refuse it —
+  // that flag exists to stop work nobody asked for, and this is work somebody did ask for.
+  async backfillFolderOnView(account, folder) {
+    const { rows: [row] } = await query(
+      `SELECT path, server_uid_next, server_uid_validity, server_counts_at,
+              backfill_uid_next, backfill_uid_validity, backfill_completed_at
+         FROM folders WHERE account_id = $1 AND path = $2`,
+      [account.id, folder]
+    );
+    // A folder this install has never listed has nothing to compare, so it is walked and the
+    // watermark recorded from that walk decides next time.
+    if (row && backfillUnchanged(row)) return;
+    const host = (account.imap_host || '').toLowerCase();
+    await this._bgConnSem.acquire(host);
+    try {
+      await this.backfillMessages(account, folder, { manual: true });
+    } finally {
+      this._bgConnSem.release(host);
     }
   }
 

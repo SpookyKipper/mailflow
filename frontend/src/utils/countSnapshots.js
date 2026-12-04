@@ -119,7 +119,13 @@ export function displayCountSnapshot(server, pending, accounts, now = Date.now()
   const byAccount = { ...server.byAccount };
   const snapshots = { ...server.snapshots };
   for (const [id, s] of Object.entries(snapshots)) {
-    if (s) snapshots[id] = { ...s, stale: s.stale || !s.observedAt || now - new Date(s.observedAt).getTime() > ACCOUNT_COUNT_STALE_MS };
+    // The server decides how long a count stays fresh, because it knows the account's poll
+    // cadence: a provider that pushes new mail is counted on a slow backstop, and applying the
+    // old three-minute window here would flag every such account stale within minutes.
+    if (s) {
+      const allowance = s.staleAfterMs ?? ACCOUNT_COUNT_STALE_MS;
+      snapshots[id] = { ...s, stale: s.stale || !s.observedAt || now - new Date(s.observedAt).getTime() > allowance };
+    }
   }
   for (const [id, p] of Object.entries(pending)) {
     if (pendingOpen(id, p, server, now) && Object.hasOwn(byAccount, id)) byAccount[id] = Math.max(0, p.base + p.delta);

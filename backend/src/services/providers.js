@@ -207,3 +207,33 @@ export function providerProfile(account) {
   if (/(^|\.)(zoho\.(com|eu|in|com\.au|jp|com\.cn|sa|uk)|zohocloud\.ca)$/.test(host)) return PROVIDERS.zoho;
   return PROVIDERS.generic;
 }
+
+// How often an account re-checks INBOX when nothing has pushed. A provider whose IDLE delivers new
+// mail tells us the moment it arrives, so the periodic tick is a backstop against a push that died
+// silently, not the delivery mechanism. A minute made that backstop cost a SELECT plus two FETCHes
+// per account per minute forever: harmless for one mailbox, and on a many-account install it is the
+// rate limit, because providers count the commands and refuse the next login (which surfaces as a
+// TLS handshake that never completes). Half an hour is still a bounded worst case for a deaf IDLE,
+// and it is what a desktop client does with a secondary account. Gmail keeps the minute: its IDLE
+// does not report flag changes, so this tick is also what refreshes read/star state.
+export const DEFAULT_SYNC_INTERVAL_MS = 60 * 1000;
+export const DEFAULT_POLL_INTERVAL_MS = 30 * 60 * 1000;
+
+// A provider may cap the interval to keep its IDLE responsive; the cap can only make the tick
+// faster, never slower.
+export function effectiveSyncIntervalMs(account, requestedMs) {
+  const profile = providerProfile(account);
+  if (profile.maxSyncIntervalMs) return Math.min(requestedMs, profile.maxSyncIntervalMs);
+  return requestedMs;
+}
+
+// How often an account re-checks INBOX when nothing has pushed. An interval the user chose wins:
+// the settings UI offers 15s-2min precisely so someone can ask for faster, and overriding that
+// with half an hour would be the opposite of what they asked for.
+export function pollIntervalMs(account, requestedMs) {
+  if (requestedMs) return effectiveSyncIntervalMs(account, requestedMs);
+  const base = providerProfile(account) === PROVIDERS.google
+    ? DEFAULT_SYNC_INTERVAL_MS
+    : DEFAULT_POLL_INTERVAL_MS;
+  return effectiveSyncIntervalMs(account, base);
+}

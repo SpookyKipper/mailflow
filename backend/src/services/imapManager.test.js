@@ -5279,7 +5279,9 @@ describe('backfill — a reconnect that cannot succeed', () => {
     await vi.advanceTimersByTimeAsync(TEN_MINUTES);
 
     expect(run.settled).toBe(true);
-    expect(mgr.refreshBulkFlags).toHaveBeenCalledWith(acct);
+    // Scoped to what the walk touched, so an INBOX-only walk does not follow up with a login
+    // per folder to classify mail it never fetched.
+    expect(mgr.refreshBulkFlags).toHaveBeenCalledWith(acct, { only: null });
     expect(mgr.startSnippetIndexer).toHaveBeenCalledWith(acct);
   });
 });
