@@ -21,6 +21,8 @@ import { formatDateTime } from '../utils/formatDate.js';
 import { bodyCache } from '../utils/bodyCache.js';
 import { useMobile } from '../hooks/useMobile.js';
 import MessageHeaderModal from './MessageHeaderModal.jsx';
+import MessageCardHeader from './MessageCardHeader.jsx';
+import SpamExplainModal from './SpamExplainModal.jsx';
 import TodoistTaskModal from './TodoistTaskModal.jsx';
 import {
   ActionBtn, MessageTools, ReplySplitButton, RemoteImagesNotice, UnsubscribeNotice,
@@ -52,6 +54,7 @@ export default function ConversationMessageCard({ message, expanded, onToggle, o
   const isMobile = useMobile();
   const [showHeaderModal, setShowHeaderModal] = useState(false);
   const [showTodoistModal, setShowTodoistModal] = useState(false);
+  const [spamExplainId, setSpamExplainId] = useState(null);
   const [savingAllow, setSavingAllow] = useState(false);
   // null | 'loading' | 'done' | 'error', as the reading pane's unsubscribe notice.
   const [unsubscribeStatus, setUnsubscribeStatus] = useState(null);
@@ -337,6 +340,17 @@ export default function ConversationMessageCard({ message, expanded, onToggle, o
 
       {expanded && (
         <div style={{ padding: '0 12px 12px' }}>
+          {/* The reading pane's card header, the same one a message opened on its own shows: the
+              subject, the spam verdict, the tags, the plugin header slot, the sender, the
+              recipients, the account and the date. */}
+          <MessageCardHeader
+            message={message}
+            body={body}
+            subject={message.subject}
+            isMobile={isMobile}
+            onExplainSpam={() => setSpamExplainId(message.id)}
+            style={{ marginBottom: 10 }}
+          />
           {/* The reading pane's toolbar, from the same buttons in the same order (#650), less what the
               conversation's own bar does for all of it. Reply and forward are per message, not per
               thread: replying to a conversation means replying to one message in it, and which one
@@ -454,6 +468,9 @@ export default function ConversationMessageCard({ message, expanded, onToggle, o
         </div>
       )}
 
+      {spamExplainId && (
+        <SpamExplainModal messageId={spamExplainId} onClose={() => setSpamExplainId(null)} />
+      )}
       {showHeaderModal && (
         <MessageHeaderModal
           messageId={message.id}
