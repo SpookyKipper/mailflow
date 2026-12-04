@@ -30,7 +30,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('tags store (PostgreSQL
     await db.query(`
       CREATE TABLE users (id uuid PRIMARY KEY);
       CREATE TABLE email_accounts (id uuid PRIMARY KEY, user_id uuid REFERENCES users(id), imap_host text, oauth_provider text);
-      CREATE TABLE messages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), account_id uuid REFERENCES email_accounts(id), folder text, uid bigint,
+      CREATE TABLE messages (is_important boolean DEFAULT false, id uuid PRIMARY KEY DEFAULT gen_random_uuid(), account_id uuid REFERENCES email_accounts(id), folder text, uid bigint,
         message_id text, UNIQUE (account_id, uid, folder));
       INSERT INTO users VALUES ('${U1}'), ('${U2}');
       INSERT INTO email_accounts VALUES ('${A1}', '${U1}'), ('${A2}', '${U2}');
@@ -107,7 +107,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('tags follow the email 
     await db.query(`
       CREATE TABLE users (id uuid PRIMARY KEY);
       CREATE TABLE email_accounts (id uuid PRIMARY KEY, user_id uuid REFERENCES users(id), imap_host text, oauth_provider text);
-      CREATE TABLE messages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), account_id uuid REFERENCES email_accounts(id), folder text, uid bigint,
+      CREATE TABLE messages (is_important boolean DEFAULT false, id uuid PRIMARY KEY DEFAULT gen_random_uuid(), account_id uuid REFERENCES email_accounts(id), folder text, uid bigint,
         message_id text, UNIQUE (account_id, uid, folder));
       INSERT INTO users VALUES ('${U1}');
       INSERT INTO email_accounts VALUES ('${A1}', '${U1}', 'imap.x.example'), ('${GMAIL}', '${U1}', 'imap.gmail.com');`);

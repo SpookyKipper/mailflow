@@ -14,7 +14,7 @@ vi.mock('./connectionPolicy.js', () => ({ getConnectionPolicy: vi.fn() }));
 vi.mock('./spamPipeline.js', () => ({ classifyAndTagMessage: vi.fn() }));
 vi.mock('./mailAccess.js', () => ({ getAccountAddresses: vi.fn(async () => []) }));
 
-import { ImapManager, PREFETCH_MAX_CONSECUTIVE_ERRORS, INLINE_IMAGE_REPEAT_BUDGET, hasIdlePooledClient, shouldPrewarmPool, acquirePooledClient, releasePooledClient, MIN_SYNC_INTERVAL_MS, AUTO_IDLE_DELAY_MS, countMissingInboxCopies, fetchBackfillBatch, providerProfile, makeClientCfg, relocateExemptGuard, insertCopiedSibling, rollbackCopiedMessageOnInsertFailure, deleteMessageCopyRow, emitSectionsChanged, ensureMailbox, createdPathFor, createKeyedSemaphore, isConnectionRefusal, connectCooldownMs, effectiveSyncIntervalMs, folderSyncDue, planModseqSync, connectStaggerFor, walkStructure, extractBodyFromMsg, attachmentsFromStructure, contentLocationFromMimeHeader, bodyFallbackApplies, parsePersistentCap, resolvePersistentCap, persistentEligible, shouldRetryIPv4, classifyMoveBySearch, pairMovedCopies, computeThreadId, noteDraftsChanged } from './imapManager.js';
+import { ImapManager, PREFETCH_MAX_CONSECUTIVE_ERRORS, INLINE_IMAGE_REPEAT_BUDGET, hasIdlePooledClient, shouldPrewarmPool, acquirePooledClient, releasePooledClient, MIN_SYNC_INTERVAL_MS, AUTO_IDLE_DELAY_MS, countMissingInboxCopies, fetchBackfillBatch, isImportantMessage, providerProfile, makeClientCfg, relocateExemptGuard, insertCopiedSibling, rollbackCopiedMessageOnInsertFailure, deleteMessageCopyRow, emitSectionsChanged, ensureMailbox, createdPathFor, createKeyedSemaphore, isConnectionRefusal, connectCooldownMs, effectiveSyncIntervalMs, folderSyncDue, planModseqSync, connectStaggerFor, walkStructure, extractBodyFromMsg, attachmentsFromStructure, contentLocationFromMimeHeader, bodyFallbackApplies, parsePersistentCap, resolvePersistentCap, persistentEligible, shouldRetryIPv4, classifyMoveBySearch, pairMovedCopies, computeThreadId, noteDraftsChanged } from './imapManager.js';
 import { pluginRegistry } from '../plugins/registry.js';
 import { PROVIDERS } from './providers.js';
 import { ensureFreshToken, clearChangedSinceIgnored, isServerLimitFailure } from './imapManager.js';
@@ -7902,5 +7902,76 @@ describe('UIDVALIDITY purge notifications', () => {
     if (mode === 'sync') expect(order.slice(0, 2)).toEqual(['recount', 'hook']);
     expect(hook).toHaveBeenCalledWith('messageRowsDeleted', { account: acct, folder: 'Todo', threadKeys: ['removed'] });
     expect(query.mock.calls.find(([sql]) => sql.startsWith('DELETE FROM messages'))[0]).toContain('RETURNING thread_key');
+  });
+});
+
+// Gmail's own "Important" marker. It is the \Important system label in X-GM-LABELS, not an IMAP
+// flag: providers without the extension never return labels, and their rows stay false.
+describe('Gmail important label', () => {
+  const acct = {
+    id: 'acct-important', user_id: 'u1', imap_host: 'imap.gmail.com',
+    email_address: 'me@gmail.test', name: 'Me',
+  };
+
+  function arrange(labels) {
+    query.mockReset();
+    query.mockImplementation(async (sql) => {
+      if (sql.includes('SELECT uid_validity, highest_modseq')) return { rows: [{ uid_validity: '7', highest_modseq: null }] };
+      if (sql.includes('COALESCE(MAX(uid), 0)')) return { rows: [{ max_uid: 0 }] };
+      if (sql.includes('COUNT(*) FILTER')) return { rows: [{ n: 0 }] };
+      if (sql.includes('ON CONFLICT (account_id, uid, folder)')) return { rows: [{ id: 'row-1', is_new: true }] };
+      return { rows: [], rowCount: 0 };
+    });
+    parseMessage.mockImplementation(async msg => ({
+      uid: msg.uid, messageId: `<m${msg.uid}@x>`, subject: 's', fromEmail: 'f@x', fromName: 'F',
+      to: [], cc: [], replyTo: [], date: new Date('2026-09-01'), isRead: true, isStarred: false,
+      flags: [], parsedHeaders: {},
+    }));
+    const fetches = [];
+    const client = {
+      noop: vi.fn(async () => true),
+      getMailboxLock: vi.fn().mockResolvedValue({ release: vi.fn() }),
+      mailbox: { exists: 1, uidValidity: 7n, highestModseq: null },
+      fetch: vi.fn(function (range, q, opts) {
+        return (async function* () {
+          fetches.push({ range, q, opts });
+          yield { uid: 1, flags: new Set(), labels: new Set(labels) };
+        })();
+      }),
+    };
+    const mgr = new ImapManager({ clients: new Set() });
+    mgr.backfillMessages = vi.fn().mockResolvedValue();
+    vi.spyOn(mgr, 'broadcast').mockImplementation(() => {});
+    return { mgr, client, fetches };
+  }
+
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('asks Gmail for labels and writes \\Important onto the row', async () => {
+    const { mgr, client, fetches } = arrange(['\\Inbox', '\\Important']);
+    await mgr.syncMessages(acct, client, 'INBOX', 20, false, true);
+
+    expect(fetches[0].q.labels).toBe(true);
+    const [sql, values] = query.mock.calls.find(([s]) => s.includes('INSERT INTO messages'));
+    const columns = sql.match(/INSERT INTO messages\s*\(([^)]*)\)/)[1].split(',').map(c => c.trim());
+    expect(columns).toContain('is_important');
+    expect(values[columns.indexOf('is_important')]).toBe(true);
+  });
+
+  it('never asks another provider for labels, and leaves importance false', async () => {
+    const { mgr, client, fetches } = arrange(['\\Important']);
+    await mgr.syncMessages({ ...acct, imap_host: 'imap.example.test' }, client, 'INBOX', 20, false, true);
+
+    expect(fetches[0].q.labels).toBeUndefined();
+    const [sql, values] = query.mock.calls.find(([s]) => s.includes('INSERT INTO messages'));
+    const columns = sql.match(/INSERT INTO messages\s*\(([^)]*)\)/)[1].split(',').map(c => c.trim());
+    expect(values[columns.indexOf('is_important')]).toBe(false);
+  });
+
+  it('reads the system label whatever its case', () => {
+    expect(isImportantMessage({ labels: new Set(['\\Important']) })).toBe(true);
+    expect(isImportantMessage({ labels: new Set(['\\important']) })).toBe(true);
+    expect(isImportantMessage({ labels: new Set(['\\Inbox', '\\Starred']) })).toBe(false);
+    expect(isImportantMessage({})).toBe(false);
   });
 });

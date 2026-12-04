@@ -28,7 +28,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('message_search (Postgr
     await q(`DROP SCHEMA IF EXISTS ${schema} CASCADE; CREATE SCHEMA ${schema}; SET search_path TO ${schema}, public`);
     await q(`
       CREATE TABLE system_settings (key text PRIMARY KEY, value text, updated_at timestamptz);
-      CREATE TABLE messages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), from_name text, from_email text,
+      CREATE TABLE messages (is_important boolean DEFAULT false, id uuid PRIMARY KEY DEFAULT gen_random_uuid(), from_name text, from_email text,
         subject text, search_vector tsvector, body_html text, body_text text)`);
     await q(migration);
     await q(migration); // idempotent: the runner may replay it

@@ -1873,3 +1873,16 @@ describe('MessageList — opening a conversation reads all of it', () => {
     await React.act(async () => { useStore.getState().setSelectedMessage(null); });
   });
 });
+
+// Gmail's own Important marker arrives on the row as is_important (X-GM-LABELS from the sync).
+describe('MessageList — Gmail important marker', () => {
+  test('the row Google marked important carries the tag, and a plain one does not', async () => {
+    useStore.setState({ categorizationEnabled: false });
+    const important = { ...MESSAGE, id: 'imp-1', uid: 11, message_id: '<imp1@example.com>', is_important: true };
+    await mount({ rows: [important, MESSAGE], threadedView: false });
+    const rowFor = id => [...container.querySelectorAll('[data-msgid]')].find(r => r.dataset.msgid === id);
+    assert.match(rowFor('imp-1').textContent, /message\.important/);
+    assert.doesNotMatch(rowFor('msg-1').textContent, /message\.important/);
+    useStore.setState({ categorizationEnabled: false });
+  });
+});

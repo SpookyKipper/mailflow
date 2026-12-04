@@ -299,6 +299,7 @@
     },
     "selectToRead": "Select a message to read",
     "noSubject": "(no subject)",
+    "important": "Important",
     "to": "To:",
     "via": "via",
     "forwardedFrom": "Original sender (per {{service}}):",

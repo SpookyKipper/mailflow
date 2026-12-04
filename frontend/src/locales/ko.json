@@ -301,6 +301,7 @@
       "matchCase": "대/소문자 구분"
     },
     "noSubject": "(제목 없음)",
+    "important": "중요",
     "to": "받는 사람:",
     "via": "경유",
     "attachment_other": "{{count}} 첨부 파일",

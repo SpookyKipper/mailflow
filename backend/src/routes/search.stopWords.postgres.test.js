@@ -24,7 +24,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('stop-word body search 
       CREATE TEMP TABLE email_accounts (id text, user_id text, enabled boolean,
         include_in_unified_inbox boolean, name text, email_address text, color text, imap_host text);
       CREATE TEMP TABLE folders (account_id text, path text, special_use text, name text);
-      CREATE TEMP TABLE messages (id text, account_id text DEFAULT 'main', folder text DEFAULT 'INBOX',
+      CREATE TEMP TABLE messages (is_important boolean DEFAULT false, id text, account_id text DEFAULT 'main', folder text DEFAULT 'INBOX',
         uid bigint, message_id text, subject text DEFAULT 'Status', from_name text DEFAULT 'Sender',
         from_email text DEFAULT 'sender@example.test', to_addresses jsonb, cc_addresses jsonb, reply_to jsonb, delivery_addresses jsonb, thread_id text,
         in_reply_to text, thread_references text, date timestamptz DEFAULT now(), snippet text,
