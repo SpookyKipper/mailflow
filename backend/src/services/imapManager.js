@@ -3719,10 +3719,12 @@ export class ImapManager {
         });
       }
 
-      // Backfill uses its OWN connection so it doesn't block the sync connection.
-      // backfillAllFolders runs INBOX first, then all other known folders sequentially.
+      // Backfill uses its OWN connection so it doesn't block the sync connection, and it covers
+      // INBOX only: that is the mailbox being read, and connecting an account is not a reason to
+      // buy a login for every other folder it happens to have. The rest fill in when someone
+      // opens them (backfillFolderOnView), bounded by the same window.
       if (shouldBackfill) {
-        this.backfillAllFolders(account).catch(err =>
+        this.backfillAllFolders(account, { only: 'INBOX' }).catch(err =>
           // Same reason as the per-folder catch below: an IMAP rejection arriving here would
           // otherwise read 'Command failed'. extractImapError falls back to err.message, so
           // the non-IMAP errors that usually land here are unchanged.
@@ -6345,13 +6347,14 @@ export class ImapManager {
 
   // Fetch headers-only from IMAP for messages that have is_bulk IS NULL and update them.
   // Called at the end of backfillAllFolders so a manual reindex evaluates existing mail.
-  async refreshBulkFlags(account) {
+  async refreshBulkFlags(account, { only = null } = {}) {
     const nullResult = await query(
       `SELECT id, uid, folder FROM messages
        WHERE account_id = $1 AND is_bulk IS NULL AND is_deleted = false
+         AND ($2::text IS NULL OR folder = $2)
        ORDER BY folder, uid DESC
        LIMIT 5000`,
-      [account.id]
+      [account.id, only]
     );
     if (nullResult.rows.length === 0) return;
 
@@ -6421,7 +6424,11 @@ export class ImapManager {
   // The walk borrows one connection to every folder and skips the ones that cannot have changed
   // (backfillUnchanged), because the alternative — a login, a SELECT and a SEARCH per folder — is
   // how an account with fifteen folders spent thirty logins to discover it had nothing to do.
-  async backfillAllFolders(account, { manual = false } = {}) {
+  // `only` bounds the walk to one folder. INBOX is the only folder an unprompted walk visits: it
+  // is the mailbox the user reads, and walking every folder on every account is what made a
+  // restart cost one login per folder per account. The rest are filled in when someone opens them
+  // (backfillFolderOnView), still bounded by BACKFILL_DAYS.
+  async backfillAllFolders(account, { manual = false, only = null } = {}) {
     if (this.backfillAllRunning.has(account.id)) return;
     this.backfillAllRunning.add(account.id);
     const host = (account.imap_host || '').toLowerCase();
@@ -6454,13 +6461,17 @@ export class ImapManager {
         [account.id]
       );
       const rows = new Map(folderResult.rows.map(row => [row.path, row]));
-      const order = ['INBOX'];
-      for (const { path } of folderResult.rows) {
-        if (path === 'INBOX') continue;
-        const pathLower = path.toLowerCase();
-        if (skipFolderPatterns.some(pat => pathLower.includes(pat))) continue;
-        if (skipFolderNames.includes(pathLower)) continue;
-        order.push(path);
+      // A folder named by `only` is walked even when the account has no row for it yet, which is
+      // what a folder opened moments after it appeared needs; the watermark does the skipping.
+      const order = only === null ? ['INBOX'] : [only];
+      if (only === null) {
+        for (const { path } of folderResult.rows) {
+          if (path === 'INBOX') continue;
+          const pathLower = path.toLowerCase();
+          if (skipFolderPatterns.some(pat => pathLower.includes(pat))) continue;
+          if (skipFolderNames.includes(pathLower)) continue;
+          order.push(path);
+        }
       }
 
       for (const path of order) {
@@ -6492,7 +6503,9 @@ export class ImapManager {
         && (await query('SELECT id FROM email_accounts WHERE id = $1 AND enabled', [account.id])).rows.length > 0;
       if (canLogIn) {
         // Both run as background jobs after the complete signal — neither should block the UI.
-        this.refreshBulkFlags(account).catch(err =>
+        // Scoped to the folders this walk touched: an INBOX-only walk must not follow up by
+        // opening a connection per folder, which is the same churn in a different costume.
+        this.refreshBulkFlags(account, { only }).catch(err =>
           console.warn(`Bulk flag refresh failed for ${logAccount(account)}:`, err.message)
         );
         this.startSnippetIndexer(account).catch(err =>
@@ -7115,6 +7128,30 @@ export class ImapManager {
       return await task;
     } finally {
       if (this.onDemandSyncing.get(key) === entry) this.onDemandSyncing.delete(key);
+    }
+  }
+
+  // Fill in a folder's history the first time someone opens it. An unprompted walk only covers
+  // INBOX, so this is what makes the rest of the mailbox reachable: the walk is bounded by
+  // BACKFILL_DAYS like any other, and the watermark means it happens once rather than on every
+  // open. Someone opening a folder is a request, so DISABLE_AUTO_BACKFILL does not refuse it —
+  // that flag exists to stop work nobody asked for, and this is work somebody did ask for.
+  async backfillFolderOnView(account, folder) {
+    const { rows: [row] } = await query(
+      `SELECT path, server_uid_next, server_uid_validity, server_counts_at,
+              backfill_uid_next, backfill_uid_validity, backfill_completed_at
+         FROM folders WHERE account_id = $1 AND path = $2`,
+      [account.id, folder]
+    );
+    // A folder this install has never listed has nothing to compare, so it is walked and the
+    // watermark recorded from that walk decides next time.
+    if (row && backfillUnchanged(row)) return;
+    const host = (account.imap_host || '').toLowerCase();
+    await this._bgConnSem.acquire(host);
+    try {
+      await this.backfillMessages(account, folder, { manual: true });
+    } finally {
+      this._bgConnSem.release(host);
     }
   }
 

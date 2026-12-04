@@ -1211,6 +1211,14 @@ router.post('/sync-folder', async (req, res) => {
   imapManager.syncFolderOnDemand(account, folder)
     .catch(err => console.error('syncFolderOnDemand error:', err.message));
 
+  // Opening a folder is also the moment its history becomes worth fetching: an unprompted
+  // backfill covers INBOX only (DISABLE_AUTO_BACKFILL aside), so this is what fills in the rest,
+  // bounded by BACKFILL_DAYS and skipped once the folder has been walked at its current state.
+  // Only this route asks for it — a move or delete syncs a folder as a side effect, and those
+  // must not turn into a walk of the destination's history.
+  imapManager.backfillFolderOnView(account, folder)
+    .catch(err => console.error('backfillFolderOnView error:', err.message));
+
   res.json({ ok: true });
 });
 
