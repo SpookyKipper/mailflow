@@ -341,7 +341,7 @@ function MailboxList() {
   }, []);
   useEffect(() => {
     updateCatScrollEdges();
-  }, [activeCategory, selectedAccountId, selectedFolder, categorizationEnabled, updateCatScrollEdges]);
+  }, [activeCategory, selectedAccountId, selectedFolder, categorizationEnabled, unreadOnly, updateCatScrollEdges]);
 
   // GTD surfaces (pills + tab list) apply when GTD is enabled for the context.
   const gtdActive = gtdActiveForContext(accounts, selectedAccountId, gtdPluginActive);
@@ -359,6 +359,9 @@ function MailboxList() {
   // Fetch unread counts per category for the tab bar badges.
   // Re-fetches whenever the account/folder changes or new mail arrives.
   const categorizationActive = categorizationEnabled || (!isUnified && selectedAccount?.categorization_enabled);
+  // The category the list is filtered to. The unread filter lists every unread message in the
+  // mailbox, whatever its category, so it drops the tab and the tabs are not shown while it is on.
+  const listCategory = categorizationActive && !unreadOnly && selectedFolder === 'INBOX' ? activeCategory : null;
   archiveViewKeyRef.current = archiveViewKey({
     selectedAccountId,
     selectedFolder,
@@ -527,7 +530,7 @@ function MailboxList() {
         applyListOrder(params, listOrder);
         if (unreadOnly) params.unreadOnly = 'true';
         if (threadedView) params.threaded = 'true';
-        if (selectedFolder === 'INBOX' && (categorizationEnabled || selectedAccount?.categorization_enabled)) params.category = activeCategory;
+        if (listCategory) params.category = listCategory;
         const applied = await refreshRequestRef.current.run(
           () => api.getMessages(params),
           (data) => {
@@ -573,7 +576,7 @@ function MailboxList() {
     };
     run();
     return () => { cancelled = true; };
-  }, [selectedAccountId, selectedFolder, unreadOnly, activeCategory, pageSize, scrollMode, accountsReady, unifiedInboxAccountKey, messagesRefreshToken, threadedView, listOrder, categorizationEnabled, selectedAccount?.categorization_enabled, applyReadGuard, setHasMoreMessages, setLoadingMessages, setMessages, setMessagesOffset, setMessagesTotal]);
+  }, [selectedAccountId, selectedFolder, unreadOnly, listCategory, pageSize, scrollMode, accountsReady, unifiedInboxAccountKey, messagesRefreshToken, threadedView, listOrder, applyReadGuard, setHasMoreMessages, setLoadingMessages, setMessages, setMessagesOffset, setMessagesTotal]);
 
   // Load next page (called by scroll or button)
   const loadMore = useCallback(async () => {
@@ -588,7 +591,7 @@ function MailboxList() {
       applyListOrder(params, listOrder);
       if (unreadOnly) params.unreadOnly = 'true';
       if (useStore.getState().threadedView) params.threaded = 'true';
-      if (selectedFolder === 'INBOX' && (categorizationEnabled || selectedAccount?.categorization_enabled)) params.category = activeCategory;
+      if (listCategory) params.category = listCategory;
       const data = await api.getMessages(params);
       if (listGenRef.current !== gen) return;
       appendMessages(applyReadGuard(data.messages));
@@ -600,7 +603,7 @@ function MailboxList() {
       // The new list's own load owns the flag once the list was replaced.
       if (listGenRef.current === gen) setLoadingMessages(false);
     }
-  }, [selectedAccountId, selectedFolder, unreadOnly, activeCategory, pageSize, loadingMessages, hasMoreMessages, listOrder, categorizationEnabled, selectedAccount?.categorization_enabled, applyReadGuard, appendMessages, setHasMoreMessages, setLoadingMessages, setMessagesOffset]);
+  }, [selectedAccountId, selectedFolder, unreadOnly, listCategory, pageSize, loadingMessages, hasMoreMessages, listOrder, applyReadGuard, appendMessages, setHasMoreMessages, setLoadingMessages, setMessagesOffset]);
 
   // Listen for background refresh events from WebSocket. If a message was just
   // opened, give its body request a brief head start before reloading the full list.
@@ -621,7 +624,7 @@ function MailboxList() {
         applyListOrder(params, listOrder);
         if (unreadOnly) params.unreadOnly = 'true';
         if (state.threadedView) params.threaded = 'true';
-        if (selectedFolder === 'INBOX' && (categorizationEnabled || selectedAccount?.categorization_enabled)) params.category = activeCategory;
+        if (listCategory) params.category = listCategory;
         const fetchPage = (page) => api.getMessages({ ...params, ...page });
         await refreshRequestRef.current.run(
           () => (sm === 'paginated'
@@ -690,7 +693,7 @@ function MailboxList() {
       window.removeEventListener('mailflow:refresh', handler);
       clearTimeout(deferredRefreshTimerRef.current);
     };
-  }, [selectedAccountId, selectedFolder, unreadOnly, activeCategory, searchQuery, listOrder, categorizationEnabled, selectedAccount?.categorization_enabled, applyReadGuard, setHasMoreMessages, setMessages, setMessagesOffset, setMessagesTotal]);
+  }, [selectedAccountId, selectedFolder, unreadOnly, listCategory, searchQuery, listOrder, applyReadGuard, setHasMoreMessages, setMessages, setMessagesOffset, setMessagesTotal]);
 
   // Run the refresh held back while a load was in flight, once that load (and any append it
   // made) has finished.
@@ -837,7 +840,7 @@ function MailboxList() {
       applyListOrder(params, listOrder);
       if (unreadOnly) params.unreadOnly = 'true';
       if (threadedView) params.threaded = 'true';
-      if (selectedFolder === 'INBOX' && (categorizationEnabled || selectedAccount?.categorization_enabled)) params.category = activeCategory;
+      if (listCategory) params.category = listCategory;
       await refreshRequestRef.current.run(
         () => fetchPageOrLast(page => api.getMessages({ ...params, ...page }), { page: pageNum, pageSize }),
         (data) => {
@@ -856,7 +859,7 @@ function MailboxList() {
     } finally {
       setLoadingMessages(false);
     }
-  }, [selectedAccountId, selectedFolder, unreadOnly, activeCategory, pageSize, loadingMessages, threadedView, listOrder, categorizationEnabled, selectedAccount?.categorization_enabled, applyReadGuard, setExpandedThreadId, setHasMoreMessages, setLoadingMessages, setMessages, setMessagesOffset, setMessagesTotal]);
+  }, [selectedAccountId, selectedFolder, unreadOnly, listCategory, pageSize, loadingMessages, threadedView, listOrder, applyReadGuard, setExpandedThreadId, setHasMoreMessages, setLoadingMessages, setMessages, setMessagesOffset, setMessagesTotal]);
 
   const handleSync = async () => {
     if (syncing) return;
@@ -2645,7 +2648,7 @@ function MailboxList() {
         const newCategory = data || 'primary';
         try {
           await api.setMessageCategory(message.id, newCategory);
-          const inFilteredView = categorizationActive && activeCategory && activeCategory !== (newCategory || 'primary');
+          const inFilteredView = !!listCategory && listCategory !== newCategory;
           if (inFilteredView) {
             removeMessage(message.id);
           } else {
@@ -2666,7 +2669,7 @@ function MailboxList() {
         const saved = await saveSenderCategory(message, data?.scope, category, {
           t, api, getState: useStore.getState,
           onMatch: loaded => {
-            if (categorizationActive && activeCategory && activeCategory !== category) removeMessage(loaded.id);
+            if (listCategory && listCategory !== category) removeMessage(loaded.id);
             else updateMessage(loaded.id, { category });
           },
         });
@@ -3602,8 +3605,10 @@ function MailboxList() {
         </div>
       )}
 
-      {/* Category + GTD tabs — shown in INBOX when categorization and/or GTD is active */}
-      {(categorizationActive || gtdActive) && selectedFolder === 'INBOX' && !searchQuery.trim() && (
+      {/* Category + GTD tabs — shown in INBOX when categorization and/or GTD is active. The
+          unread filter lists every unread message whatever its category, so the category tabs
+          have nothing to say there and only the GTD pills remain. */}
+      {(gtdActive || (categorizationActive && !unreadOnly)) && selectedFolder === 'INBOX' && !searchQuery.trim() && (
         <div style={{ position: 'relative', flexShrink: 0, borderBottom: '1px solid var(--border-subtle)' }}>
           {!isMobile && catScrollEdges.left && (
             <button
@@ -3627,7 +3632,7 @@ function MailboxList() {
               background: 'var(--bg-secondary)',
             }}
           >
-            {categorizationActive && ['primary', 'newsletter', 'promotion', 'automated', 'social'].map(cat => {
+            {categorizationActive && !unreadOnly && ['primary', 'newsletter', 'promotion', 'automated', 'social'].map(cat => {
               const unread = categoryCounts[cat] || 0;
               const total = categoryTotals[cat] || 0;
               const isActive = activeCategory === cat && !activeGtdTab;

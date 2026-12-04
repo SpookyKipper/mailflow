@@ -1379,6 +1379,44 @@ describe('MessageList — category totals (#597)', () => {
   });
 });
 
+// The unread filter is about unread mail, not about a category: it lists every unread message in
+// the mailbox (or in All Inboxes), so the request carries no category and the category tabs do not
+// apply while it is on.
+describe('MessageList \u2014 the unread filter and the category tabs', () => {
+  const listParams = () => CALLS.filter(c => c.path.includes('/mail/messages?'))
+    .map(c => Object.fromEntries(new URL(c.path, 'https://mail.example.invalid').searchParams));
+  const categoryTabs = () => [...container.querySelectorAll('button')]
+    .filter(b => /^messageList\.categories\./.test(b.textContent));
+  const click = async (el) => {
+    await React.act(async () => { el.click(); await new Promise(r => setTimeout(r, 30)); });
+  };
+
+  for (const [view, accountId] of [['the account', 'acct-1'], ['All Inboxes', null]]) {
+    test(`lists every unread message, whatever its category (${view})`, async () => {
+      ROUTES = {};
+      useStore.setState({ categorizationEnabled: true, activeGtdTab: null });
+      await mount({ rows: [MESSAGE], threadedView: false, accountId });
+      await click(categoryTabs()[3]);
+      assert.equal(listParams().at(-1).category, 'automated', 'a tab lists its own category');
+      assert.equal(categoryTabs().length, 5);
+
+      CALLS = [];
+      await click(container.querySelector('button[title="messageList.unreadOnly"]'));
+      const loaded = listParams().at(-1);
+      assert.equal(loaded.unreadOnly, 'true');
+      assert.equal(loaded.category, undefined, 'the unread list is of the whole folder');
+      assert.equal(loaded.accountId, accountId ?? undefined);
+      assert.equal(categoryTabs().length, 0, 'the category tabs do not apply to it');
+
+      CALLS = [];
+      await click(container.querySelector('button[title="messageList.showAll"]'));
+      assert.equal(listParams().at(-1).category, 'automated', 'the chosen tab is back with the whole list');
+      assert.equal(categoryTabs().length, 5);
+      useStore.setState({ categorizationEnabled: false });
+    });
+  }
+});
+
 describe('MessageList: the next page', () => {
   test('a page still loading when the folder changes is not added to the new folder', async () => {
     const plain = globalThis.fetch;
