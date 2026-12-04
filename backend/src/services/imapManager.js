@@ -31,9 +31,9 @@ import { mimeToExtension, standardImageType, rasterImageTypeOfName, sniffImageTy
 import { truncateFilename } from '../utils/contentDisposition.js';
 import { BLOCK, WARN } from './attachmentExtensions.js';
 import { randomBytes, randomUUID } from 'crypto';
-import { PROVIDERS, providerProfile } from './providers.js';
+import { PROVIDERS, providerProfile, effectiveSyncIntervalMs, pollIntervalMs } from './providers.js';
 import { autoBackfillDisabled, backfillSearch, backfillSince } from './backfillPolicy.js';
-export { PROVIDERS, providerProfile };
+export { PROVIDERS, providerProfile, effectiveSyncIntervalMs, pollIntervalMs };
 
 
 // Shorthand for log lines — keeps domain visible while masking the local part.
@@ -752,6 +752,11 @@ const IDLE_MISS_WARN_STREAK = 3;
 // latency is ~this interval only when providers respond promptly; several simultaneously
 // unreachable servers can serialize-delay later accounts within a cycle.
 const STALENESS_CHECK_MS = 3 * 60 * 1000;
+
+// How often a tick reconciles remote deletes. Deliberately independent of the tick interval: it
+// used to be "every 10th tick", which meant 10 minutes at a one-minute tick and 5 hours once the
+// backstop cadence made the tick half an hour.
+const RECONCILE_DELETES_INTERVAL_MS = 10 * 60 * 1000;
 
 // A sync tick that has been running longer than this is "hung" (half-open connection) —
 // a normal INBOX sync fetches 20 messages, envelope/flags only, and completes in a few
@@ -1800,10 +1805,32 @@ export async function* fetchBackfillBatch(client, uids, fetchQuery) {
   }
 }
 
-export function effectiveSyncIntervalMs(account, requestedMs) {
-  const profile = providerProfile(account);
-  if (profile.maxSyncIntervalMs) return Math.min(requestedMs, profile.maxSyncIntervalMs);
-  return requestedMs;
+// Where in its interval an account's first periodic check falls. Stable for the life of the
+// account, which is the property that matters: the old jitter was a random 0-30s, and that is a
+// spread only when the interval IS 30 seconds. Against a half-hour interval it is a collision of
+// the whole fleet inside the same half-minute, re-rolled on every restart so the one moment the
+// accounts are guaranteed to arrive together is the moment they are all reconnecting. FNV-1a over
+// the account id keeps the phase fixed across restarts and uniform enough across a fleet.
+export function pollPhaseMs(accountId, intervalMs) {
+  if (!(intervalMs > 0) || accountId == null) return 0;
+  const s = String(accountId);
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) % intervalMs;
+}
+
+// Below this the fleet is spread inside a window this wide (and a stable phase would be
+// indistinguishable from a random one); above it, across the whole interval.
+const STARTUP_JITTER_WINDOW_MS = 30 * 1000;
+
+// First fire for a periodic check: spread across the interval when that interval is long, inside
+// a half-minute when it is short.
+export function firstPollDelayMs(accountId, intervalMs) {
+  if (intervalMs > 4 * STARTUP_JITTER_WINDOW_MS) return pollPhaseMs(accountId, intervalMs);
+  return Math.floor(Math.random() * Math.min(intervalMs, STARTUP_JITTER_WINDOW_MS));
 }
 
 // Delay before each successive account connect at startup, to keep the initial burst under a
@@ -2962,6 +2989,9 @@ export class ImapManager {
       withClient: (account, fn) => this._withCountClient(account, fn, { borrow: true }),
       enqueueSync: (account, path, status) => this._queueObservedFolder(account, path, status),
       broadcast: (event, userId) => this.broadcast(event, userId),
+      // The count sweep rides the same cadence as the account's INBOX poll: it is the pass that
+      // costs six STATUS commands and, through _queueObservedFolder, the fresh logins.
+      intervalMsFor: (account) => pollIntervalMs(account, this.userSyncIntervalMs.get(account.user_id)),
     });
     this._folderStatusTimer = setInterval(() => {
       query("SELECT * FROM email_accounts WHERE enabled AND protocol='imap'")
@@ -3027,6 +3057,7 @@ export class ImapManager {
     this._pollOnlyClients = new Map();      // accountId -> the session a poll tick is using right now (see _withCountClient)
     this.lastUserActivity = new Map();      // accountId -> ms timestamp of last live body fetch
     this.syncTickCount = new Map(); // accountId -> successful sync ticks (for reconcile scheduling)
+    this._lastReconcileAt = new Map(); // accountId -> ms of the last remote-delete reconcile
     this.lastSyncOkAt = new Map(); // accountId -> ms timestamp of last successful sync tick (staleness detection)
     this._flagDebounceTimers   = new Map(); // accountId -> debounce timer for flag-change syncs
     this._expungeDebounceTimers = new Map(); // accountId -> debounce timer for expunge reconciles
@@ -3701,8 +3732,7 @@ export class ImapManager {
         logger.debug(`Backfill deferred on connect for ${logAccount(account)} — account already has cached mail`);
       }
 
-      const intervalMs = this.userSyncIntervalMs.get(account.user_id) || 60000;
-      this._startSyncInterval(account, intervalMs);
+      this._startSyncInterval(account, this.userSyncIntervalMs.get(account.user_id));
       // Arm any plugin-declared background sync ticks whose isActive gate accepts this account
       // (e.g. GTD's label-folder tick when gtd_enabled). A plugin with no active tick for this
       // account starts no timer at all, so ticks stay inert when nobody uses the feature.
@@ -3750,6 +3780,7 @@ export class ImapManager {
     }
     this.syncThrottleSkips.delete(accountId);
     this.syncTickCount.delete(accountId);
+    this._lastReconcileAt.delete(accountId);
     this.lastSyncOkAt.delete(accountId);
     // The streak describes one client's IDLE state; a reconnect gets a fresh client and must
     // start from zero, or a warning could carry over and fire against a healthy connection.
@@ -4272,9 +4303,12 @@ export class ImapManager {
         });
       }
 
-      // Reconcile remote deletes every 10 successful ticks (~10 min at 60 s interval).
-      // Uses a pooled connection so it never blocks the sync client.
-      if (ticks % 10 === 0) {
+      // Reconcile remote deletes on its own clock rather than every 10th tick: the tick is no
+      // longer a fixed minute, and counting ticks would have quietly stretched this from 10
+      // minutes to 5 hours on the backstop cadence. Uses a pooled connection so it never blocks
+      // the sync client.
+      if (Date.now() - (this._lastReconcileAt.get(account.id) || 0) >= RECONCILE_DELETES_INTERVAL_MS) {
+        this._lastReconcileAt.set(account.id, Date.now());
         setImmediate(() => {
           this.reconcileDeletes(syncAccount).catch(err =>
             console.error(`Reconcile error for ${logAccount(syncAccount)}:`, err.message)
@@ -4463,11 +4497,12 @@ export class ImapManager {
   }
 
   _startSyncInterval(account, ms) {
-    ms = effectiveSyncIntervalMs(account, ms);
-    // Stagger the first tick by a random offset within [0, min(ms, 30s)] so that
-    // many accounts starting simultaneously (e.g. after a container restart) don't
-    // all hit their mail servers at the same instant.
-    const jitter = Math.floor(Math.random() * Math.min(ms, 30000));
+    // undefined means "nobody chose one", which is a different question from "the default":
+    // an IDLE-pushed account polls on the slow backstop, the settings UI's 15s-2min choice wins.
+    ms = pollIntervalMs(account, ms);
+    // Stagger the first tick so many accounts starting together do not hit one server at the
+    // same instant. Across the whole interval, not a random 30 seconds: see firstPollDelayMs.
+    const jitter = firstPollDelayMs(account.id, ms);
     const t = setTimeout(() => {
       if (!this.syncIntervals.has(account.id)) return; // disconnected during jitter window
       this._syncTick(account);
@@ -4704,6 +4739,12 @@ export class ImapManager {
     let expired = false;
     let flagsCovered = false;
     let storedFlagModseq = null;
+    // Borrow the account's own session. A fresh login per folder was the single largest source of
+    // AUTHENTICATEs on a many-account install: the count sweep re-verifies every folder on a
+    // 15-minute floor, so a 20-folder account bought one login a minute, forever, against the
+    // same server that was already refusing the excess. The pass itself is unchanged — it just
+    // runs over the session that is open anyway, which costs an interrupted IDLE rather than a
+    // handshake. It never closes the session and never arms a ladder with its failures.
     await this._withCountClient(account, async client => {
       // Entire operation is bounded and the finally in _withCountClient destroys a hung transport.
       try { await raceTimeout((async () => {

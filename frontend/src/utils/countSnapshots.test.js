@@ -319,3 +319,14 @@ describe('unreadDeltaByAccount (#476 badge attribution)', () => {
     assert.equal(unreadDeltaByAccount(msgs.slice(1), true, 'work').size, 0);
   });
 });
+
+test('a slow-cadence account stays fresh for the window the server declared', () => {
+  // The server knows the account's poll cadence; a provider that pushes new mail is counted on a
+  // half-hour backstop, and the old fixed three-minute window here flagged it stale within minutes.
+  const slow = { byAccount: { a: 4, b: 6, x: 0 }, snapshots: { a: { revision: '1', known: true, stale: false, observedAt: new Date(0).toISOString(), staleAfterMs: 45 * 60 * 1000 } } };
+  assert.equal(displayCountSnapshot(slow, {}, accounts, 20 * 60 * 1000).snapshots.a.stale, false);
+  assert.equal(displayCountSnapshot(slow, {}, accounts, 46 * 60 * 1000).snapshots.a.stale, true);
+  // A server that says nothing keeps the old behaviour.
+  const legacy = { ...slow, snapshots: { a: { revision: '1', known: true, stale: false, observedAt: new Date(0).toISOString() } } };
+  assert.equal(displayCountSnapshot(legacy, {}, accounts, 20 * 60 * 1000).snapshots.a.stale, true);
+});
