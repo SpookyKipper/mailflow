@@ -858,7 +858,7 @@ export default function MailApp() {
       overflow: 'hidden', background: 'var(--bg-primary)',
     }}>
     <div data-ui-scale-root="" style={{
-      display: 'flex',
+      display: 'flex', position: 'relative',
       // Sized in CSS from the 100dvh parent: an innerHeight read on resize is stale during
       // a rotation in an iOS home-screen app, and the sidebar's bottom fell off screen.
       width: scale !== 1 ? `calc(100% / ${scale})` : '100%',
@@ -912,10 +912,15 @@ export default function MailApp() {
           <div style={{ flex: 1, overflow: 'hidden', height: '100%', display: showContacts ? 'flex' : 'none' }}>
             {contactsOpened && <Suspense fallback={lazyFallback}><ContactsPage /></Suspense>}
           </div>
-          <div style={{ flex: 1, display: !showContacts && !selectedMessageId ? 'flex' : 'none', overflow: 'hidden', height: '100%' }}>
+          {/* Kept visible under the reading pane, so backing out of a message reveals it
+              mid-slide instead of blank (the pane is an overlay above it). */}
+          <div style={{ flex: 1, display: !showContacts ? 'flex' : 'none', overflow: 'hidden', height: '100%' }}>
             <MessageList />
           </div>
-          <div style={{ flex: 1, display: !showContacts && selectedMessageId ? 'flex' : 'none', overflow: 'hidden', height: '100%' }}>
+          <div style={{
+            position: 'absolute', inset: 0,
+            display: !showContacts && selectedMessageId ? 'flex' : 'none', overflow: 'hidden',
+          }}>
             <ReadingPane />
           </div>
         </>
