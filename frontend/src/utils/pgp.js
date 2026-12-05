@@ -1,15 +1,20 @@
 // The OpenPGP crypto layer. openpgp.js is imported dynamically, so browsers that never
-// touch an encrypted message do not download it. The unlocked private key lives only in
-// this module's memory for the session: storage (utils/pgpKeys.js) always holds the
-// passphrase-encrypted armor, and nothing here writes key material anywhere else.
+// touch an encrypted messages do not download it. Unlocked private keys live only in this
+// module's memory for the session; storage (utils/pgpKeys.js) always holds passphrase-
+// encrypted armor, never key material in the clear.
+//
+// Multiple private keys are supported (e.g. personal and work, or before and after a
+// rotation): unlock tries the passphrase against every stored key, decryption tries every
+// unlocked key, and sending encrypts to all of your own public keys so every device
+// stays able to read the Sent copy.
 //
 // The unlock state is a tiny external store so components re-render on lock/unlock
 // (usePgpState, below) without threading another slice through the mail store.
 
 import {
-  getPrivateKeyRecord,
+  listPrivateKeyRecords,
   savePrivateKeyRecord,
-  clearPrivateKeyRecord,
+  deletePrivateKeyRecord,
 } from './pgpKeys.js';
 
 let openpgpPromise = null;
@@ -18,15 +23,16 @@ async function lib() {
   return openpgpPromise;
 }
 
-let unlockedKey = null; // decrypted openpgp.PrivateKey, this session only
-let keyMeta = null; // { fingerprint, emails } of the stored key
+const unlockedKeys = new Map(); // fingerprint -> decrypted openpgp.PrivateKey, this session
+
 // The external-store snapshot: one immutable object, replaced (never mutated) on change,
 // so useSyncExternalStore sees a stable value between changes.
-let snapshot = { unlocked: false, meta: null };
+let snapshot = { unlocked: false, count: 0, fingerprints: [] };
 const listeners = new Set();
 
 function publish() {
-  snapshot = { unlocked: Boolean(unlockedKey), meta: keyMeta };
+  const fingerprints = [...unlockedKeys.keys()];
+  snapshot = { unlocked: fingerprints.length > 0, count: fingerprints.length, fingerprints };
   listeners.forEach(l => l());
 }
 
@@ -39,30 +45,51 @@ export function pgpSnapshot() {
   return snapshot;
 }
 
-export function isUnlocked() { return Boolean(unlockedKey); }
-export function keyInfo() { return keyMeta; }
+export function isUnlocked() { return snapshot.unlocked; }
+export function unlockedFingerprints() { return [...unlockedKeys.keys()]; }
+export function isFingerprintUnlocked(fingerprint) { return unlockedKeys.has(fingerprint); }
 
 export function lock() {
-  if (!unlockedKey) return;
-  unlockedKey = null;
+  if (!unlockedKeys.size) return;
+  unlockedKeys.clear();
   publish();
 }
 
-function requireKey() {
-  if (!unlockedKey) {
-    const err = new Error('PGP key is locked');
-    err.code = 'PGP_LOCKED';
-    throw err;
+// Repairs common copy-paste damage to ASCII armor. RFC 4880 requires a blank line between
+// the header section (the BEGIN line plus any Version/Comment headers) and the base64
+// data, and mail clients and editors that drop blank lines produce keys openpgp.js
+// refuses with "Mandatory blank line between armor headers and armor data". The boundary
+// is recoverable: header lines always contain a colon, base64 lines never do, and an
+// already-present blank line is kept. Anything without a recognizable armor block is
+// returned untouched.
+export function repairArmoredKey(text) {
+  const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
+  const begin = lines.findIndex(l => l.startsWith('-----BEGIN PGP '));
+  if (begin === -1) return String(text ?? '');
+  const end = lines.findIndex((l, i) => i > begin && l.startsWith('-----END PGP '));
+  if (end === -1) return String(text ?? '');
+  const block = [lines[begin].trimEnd()];
+  let dataStarted = false;
+  for (let i = begin + 1; i < end; i++) {
+    const line = lines[i].trimEnd();
+    if (dataStarted) { block.push(line); continue; }
+    if (line === '') { dataStarted = true; block.push(line); continue; }
+    if (line.includes(':')) { block.push(line); continue; }
+    dataStarted = true;
+    block.push('');
+    block.push(line);
   }
-  return unlockedKey;
+  block.push(lines[end].trimEnd());
+  return [...lines.slice(0, begin), ...block, ...lines.slice(end + 1)].join('\n');
 }
 
-// Validates and stores a private key, encrypted under `passphrase`. The passphrase never
-// leaves this function. Returns the key metadata for display.
+// Validates and stores a private key, encrypted under `passphrase`. Existing keys with
+// the same fingerprint are replaced. The passphrase never leaves this function.
 export async function importPrivateKey(armored, passphrase) {
   const openpgp = await lib();
-  let key = await openpgp.readKey({ armoredKey: armored }).catch(() => {
-    throw new Error('Not a readable OpenPGP key');
+  const repaired = repairArmoredKey(armored);
+  let key = await openpgp.readKey({ armoredKey: repaired }).catch((err) => {
+    throw new Error(`Not a readable OpenPGP key: ${err?.message || 'unknown error'}`);
   });
   if (key.isPrivate() !== true) throw new Error('Not a private key');
   if (!passphrase) throw new Error('A passphrase is required');
@@ -78,61 +105,73 @@ export async function importPrivateKey(armored, passphrase) {
       throw err;
     }
   }
-  const encrypted = await openpgp.encryptKey({ privateKey: key, passphrase });
+  const fingerprint = key.getFingerprint().toUpperCase();
   const emails = key.users.map(u => u.userID?.email).filter(Boolean);
-  const meta = { fingerprint: key.getFingerprint().toUpperCase(), emails };
-  await savePrivateKeyRecord({ armored: encrypted.armor(), ...meta });
-  keyMeta = meta;
-  publish();
-  return meta;
+  const encrypted = await openpgp.encryptKey({ privateKey: key, passphrase });
+  await savePrivateKeyRecord({
+    fingerprint,
+    emails,
+    armored: encrypted.armor(),
+    publicArmored: key.toPublic().armor(),
+  }, fingerprint);
+  return { fingerprint, emails };
 }
 
-export async function removePrivateKey() {
-  lock();
-  keyMeta = null;
-  await clearPrivateKeyRecord();
-  publish();
+// Stored keys, with metadata (armor included for export/re-unlock paths that need it).
+export async function listPrivateKeys() {
+  return listPrivateKeyRecords();
 }
 
-// Decrypts the stored key into memory for the session. A wrong passphrase rejects.
-export async function unlockStoredKey(passphrase) {
-  const record = await getPrivateKeyRecord();
-  if (!record) throw new Error('No key imported');
+export async function removeKey(fingerprint) {
+  unlockedKeys.delete(fingerprint);
+  publish();
+  await deletePrivateKeyRecord(fingerprint);
+}
+
+// Tries the passphrase against every stored key and unlocks the ones that match — keys may
+// have different passphrases, so unlocking is per key and the prompt stays one per session.
+// Rejects with PGP_WRONG_PASSPHRASE only when nothing was already unlocked and nothing
+// matched.
+export async function unlockKeys(passphrase) {
   const openpgp = await lib();
-  const key = await openpgp.decryptKey({
-    privateKey: await openpgp.readKey({ armoredKey: record.armored }),
-    passphrase,
-  });
-  unlockedKey = key;
-  keyMeta = { fingerprint: record.fingerprint, emails: record.emails };
+  let matched = false;
+  for (const record of await listPrivateKeyRecords()) {
+    if (unlockedKeys.has(record.fingerprint)) { matched = true; continue; }
+    try {
+      const key = await openpgp.decryptKey({
+        privateKey: await openpgp.readKey({ armoredKey: record.armored }),
+        passphrase,
+      });
+      unlockedKeys.set(record.fingerprint, key);
+      matched = true;
+    } catch { /* a different passphrase protects this key */ }
+  }
+  if (!matched) {
+    const err = new Error('Wrong passphrase');
+    err.code = 'PGP_WRONG_PASSPHRASE';
+    throw err;
+  }
   publish();
-  return keyMeta;
 }
 
-// The user's own public key, armored — always encrypted to so the Sent copy stays readable.
-export async function ownPublicKeyArmored() {
-  const key = requireKey();
-  return key.toPublic().armor();
+// The public keys of all stored private keys, armored — encrypted mail goes to all of
+// them, so every device stays able to read the Sent copy.
+export async function ownPublicKeysArmored() {
+  const records = await listPrivateKeyRecords();
+  if (!records.length) {
+    const err = new Error('No OpenPGP key imported');
+    err.code = 'PGP_NO_KEYS';
+    throw err;
+  }
+  return records.map(r => r.publicArmored || r.armored);
 }
 
-// Metadata of an armored public key, for the contact key list.
-export async function describePublicKey(armored) {
-  const openpgp = await lib();
-  const key = await openpgp.readKey({ armoredKey: armored }).catch(() => {
-    throw new Error('Not a readable OpenPGP key');
-  });
-  return {
-    fingerprint: key.getFingerprint().toUpperCase(),
-    emails: key.users.map(u => u.userID?.email).filter(Boolean),
-  };
-}
-
-// Decrypts an inline PGP block to text.
+// Decrypts an inline PGP block to text, trying every unlocked key.
 export async function decryptArmoredText(armored) {
   const openpgp = await lib();
   const { data } = await openpgp.decrypt({
     message: await openpgp.readMessage({ armoredMessage: armored }),
-    decryptionKeys: requireKey(),
+    decryptionKeys: requireUnlocked(),
   });
   return data;
 }
@@ -147,14 +186,23 @@ export async function decryptBytes(bytes) {
     : await openpgp.readMessage({ binaryMessage: bytes });
   const { data } = await openpgp.decrypt({
     message,
-    decryptionKeys: requireKey(),
+    decryptionKeys: requireUnlocked(),
     format: 'binary',
   });
   return data;
 }
 
-// Encrypts text for sending, to every recipient key given plus the user's own, so the
-// Sent copy decrypts. Throws with `missing` naming recipients without an imported key.
+function requireUnlocked() {
+  if (!unlockedKeys.size) {
+    const err = new Error('PGP key locked');
+    err.code = 'PGP_LOCKED';
+    throw err;
+  }
+  return [...unlockedKeys.values()];
+}
+
+// Encrypts text to every recipient key given plus all of your own. Rejects with
+// PGP_MISSING_KEYS (naming the addresses) when a recipient has no imported key.
 export async function encryptToArmored(text, { recipientKeys, missing = [] }) {
   if (missing.length) {
     const err = new Error('Missing recipient public keys');
@@ -163,11 +211,20 @@ export async function encryptToArmored(text, { recipientKeys, missing = [] }) {
     throw err;
   }
   const openpgp = await lib();
-  const encryptionKeys = await Promise.all(
-    [...recipientKeys].map(a => openpgp.readKey({ armoredKey: a })));
-  return openpgp.encrypt({
-    message: await openpgp.createMessage({ text }),
-    encryptionKeys: [...encryptionKeys, requireKey().toPublic()],
-    format: 'armored',
+  const ownArmored = await ownPublicKeysArmored();
+  const keys = [...recipientKeys, ...ownArmored];
+  const encryptionKeys = await Promise.all(keys.map(a => openpgp.readKey({ armoredKey: a })));
+  return openpgp.encrypt({ message: await openpgp.createMessage({ text }), encryptionKeys, format: 'armored' });
+}
+
+// Metadata of an armored public key, for the contact key list.
+export async function describePublicKey(armored) {
+  const openpgp = await lib();
+  const key = await openpgp.readKey({ armoredKey: repairArmoredKey(armored) }).catch((err) => {
+    throw new Error(`Not a readable OpenPGP key: ${err?.message || 'unknown error'}`);
   });
+  return {
+    fingerprint: key.getFingerprint().toUpperCase(),
+    emails: key.users.map(u => u.userID?.email).filter(Boolean),
+  };
 }

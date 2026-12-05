@@ -1,6 +1,6 @@
-// PGP key storage: IndexedDB on the app origin. The private key is stored only as the
-// passphrase-encrypted OpenPGP armor that utils/pgp.js produces on import — this module
-// never sees an unencrypted key. Contact public keys are public, so storage is plain.
+// PGP key storage: IndexedDB on the app origin. Private keys are stored only as
+// passphrase-encrypted OpenPGP armor produced by utils/pgp.js on import — this module
+// never sees an unencrypted key. Contact public keys are public, so they are stored plain.
 //
 // The IndexedDB access sits behind a tiny backend interface (get/put/delete/scan over one
 // store), set once here. Tests install an in-memory backend instead; `null` means the real
@@ -10,7 +10,7 @@ const DB_NAME = 'mailflow-pgp';
 const DB_VERSION = 1;
 const STORE = 'keys';
 
-const PRIVATE_KEY_RECORD = 'private-key';
+const PRIVATE_KEY_PREFIX = 'private-key:';
 const CONTACT_PREFIX = 'contact:';
 const contactRecordId = email => CONTACT_PREFIX + String(email).toLowerCase();
 
@@ -31,7 +31,7 @@ function openDb() {
 
 let backend = null;
 
-// Tests only: replaces IndexedDB with an in-memory store.
+// Tests only: replaces the real IndexedDB with an in-memory store.
 export function setPgpKeysBackendForTest(replacement) {
   backend = replacement;
   dbPromise = null;
@@ -82,27 +82,28 @@ function idbBackend() {
           cursor.continue();
         };
         tx.oncomplete = () => resolve(out);
-        req.onerror = () => reject(req.error);
+        tx.onerror = () => reject(tx.error || new Error('indexedDB failed'));
         tx.onabort = () => reject(tx.error || new Error('indexedDB aborted'));
       });
     },
   };
 }
 
-// Storage read failures resolve to null/[], not throw: a database that cannot open must
-// look like "no keys stored", never break rendering.
 function store() { return backend || idbBackend(); }
 
-export async function getPrivateKeyRecord() {
-  try { return await store().get(PRIVATE_KEY_RECORD) || null; } catch { return null; }
+// Private keys: one record per key, id'd by fingerprint — multiple keys are supported
+// (personal and work, before and after a rotation). Read failures resolve to empty so a
+// database that cannot open looks like "no keys stored", never breaks rendering.
+export async function listPrivateKeyRecords() {
+  try { return await store().scan(PRIVATE_KEY_PREFIX) || []; } catch { return []; }
 }
 
-export async function savePrivateKeyRecord(record) {
-  return store().put(PRIVATE_KEY_RECORD, record);
+export async function savePrivateKeyRecord(record, fingerprint) {
+  return store().put(PRIVATE_KEY_PREFIX + fingerprint, record);
 }
 
-export async function clearPrivateKeyRecord() {
-  try { await store().delete(PRIVATE_KEY_RECORD); } catch { /* nothing stored, or no storage */ }
+export async function deletePrivateKeyRecord(fingerprint) {
+  try { await store().delete(PRIVATE_KEY_PREFIX + fingerprint); } catch { /* as above */ }
 }
 
 export async function getContactKey(email) {

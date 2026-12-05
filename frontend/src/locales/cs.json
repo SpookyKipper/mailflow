@@ -2349,7 +2349,6 @@
       "keyInfo": "{{emails}} · {{fingerprint}}",
       "exportPublic": "Exportovat veřejný klíč",
       "lock": "Zamknout",
-      "replaceKey": "Nahradit soukromý klíč (.asc)",
       "armoredLabel": "Soukromý klíč v ASCII armor (.asc)",
       "passphraseLabel": "Heslová fráze klíče",
       "passphraseHint": "Heslová fráze zašifruje klíč na tomto zařízení. Serveru se nikdy neposílá. Obnova není možná: uschovejte si zálohu klíče.",

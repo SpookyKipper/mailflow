@@ -2,8 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useStore } from '../store/index.js';
 import { usePgpState } from '../hooks/usePgpState.js';
-import { getPrivateKeyRecord } from '../utils/pgpKeys.js';
-import { unlockStoredKey } from '../utils/pgp.js';
+import { listPrivateKeys, unlockKeys } from '../utils/pgp.js';
 import { decryptDetectedBody } from '../utils/pgpBody.js';
 
 // The decrypt UI shown in place of an encrypted message's body (MessagePane and the
@@ -22,7 +21,7 @@ export default function PgpDecryptPanel({ messageId, detection, onDecrypted }) {
 
   useEffect(() => {
     let mounted = true;
-    getPrivateKeyRecord().then(r => { if (mounted) setHasStoredKey(Boolean(r)); });
+    listPrivateKeys().then(keys => { if (mounted) setHasStoredKey(keys.length > 0); });
     return () => { mounted = false; };
   }, [pgp]);
 
@@ -48,10 +47,11 @@ export default function PgpDecryptPanel({ messageId, detection, onDecrypted }) {
     setBusy(true);
     setError('');
     try {
-      // Publishing the unlock runs the auto-decrypt effect above.
-      await unlockStoredKey(passphrase);
-    } catch {
-      setError(t('message.pgp.wrongPassphrase'));
+      // Publishing the unlock runs the auto-decrypt effect above; keys whose passphrase
+      // differs stay locked and are simply not tried for decryption.
+      await unlockKeys(passphrase);
+    } catch (err) {
+      setError(err?.code === 'PGP_WRONG_PASSPHRASE' ? t('message.pgp.wrongPassphrase') : (err.message || t('message.pgp.failed')));
       setBusy(false);
     }
   };

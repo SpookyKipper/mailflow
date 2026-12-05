@@ -2145,7 +2145,6 @@
       "keyInfo": "{{emails}} · {{fingerprint}}",
       "exportPublic": "Exportar clave pública",
       "lock": "Bloquear",
-      "replaceKey": "Reemplazar clave privada (.asc)",
       "armoredLabel": "Clave privada blindada (.asc)",
       "passphraseLabel": "Frase de la clave",
       "passphraseHint": "La frase cifra la clave en este dispositivo. Nunca se envía al servidor. No hay recuperación: guarda una copia de seguridad de tu clave.",

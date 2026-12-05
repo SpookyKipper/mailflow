@@ -132,6 +132,9 @@ export default function ConversationMessageCard({ message, expanded, onToggle, o
   // collapsing and reopening does not cost another round trip. Collapsing mid-flight does
   // not abort it either: the reply is cheap to keep and makes reopening instant.
   useEffect(() => {
+    // A decrypted body belongs to the message it was decrypted from, never the next one
+    // this card is reused for.
+    setPgpBody(null);
     if (!expanded || fetchedRef.current === message.id) return;
     fetchedRef.current = message.id;
     // Seen before, in this view or the reading pane, or loaded ahead: no round trip.
