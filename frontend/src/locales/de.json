@@ -285,7 +285,13 @@
       "undoFailedOpen": "Rückgängig fehlgeschlagen. Öffne sie unter Geplant."
     },
     "selectAccount": "Wähle ein Konto zum Senden",
-    "smtpAuthDisabled": "Microsoft hat das Senden aus Mail-Apps (SMTP) für dieses Konto abgeschaltet. Aus Outlook im Web kannst du weiterhin senden. Bei einem Geschäfts- oder Schulkonto kann dein Admin es wieder einschalten."
+    "smtpAuthDisabled": "Microsoft hat das Senden aus Mail-Apps (SMTP) für dieses Konto abgeschaltet. Aus Outlook im Web kannst du weiterhin senden. Bei einem Geschäfts- oder Schulkonto kann dein Admin es wieder einschalten.",
+    "encrypt": {
+      "title": "Nachricht verschlüsseln (OpenPGP)",
+      "needUnlock": "Entsperre zuerst deinen PGP-Schlüssel (Einstellungen → Sicherheit & Datenschutz → Verschlüsselung).",
+      "missingKeys": "Kein öffentlicher Schlüssel importiert für: {{addresses}}",
+      "noAttachments": "Anhänge können noch nicht verschlüsselt gesendet werden. Entferne sie oder deaktiviere die Verschlüsselung."
+    }
   },
   "message": {
     "find": {
@@ -428,6 +434,19 @@
       "title": "Zurückgestellt bis {{when}}",
       "failTitle": "Zeitpunkt konnte nicht geändert werden",
       "failBody": "Der bisherige Zeitpunkt bleibt. Bitte erneut versuchen."
+    },
+    "pgp": {
+      "title": "Verschlüsselte Nachricht",
+      "noKey": "Diese Nachricht ist verschlüsselt. Importiere deinen privaten PGP-Schlüssel, um sie zu lesen.",
+      "openSettings": "Einstellungen öffnen",
+      "passphrase": "Schlüssel-Passphrase",
+      "decrypt": "Entschlüsseln",
+      "decrypting": "Wird entschlüsselt…",
+      "wrongPassphrase": "Falsche Passphrase.",
+      "failed": "Entschlüsselung fehlgeschlagen.",
+      "lockedFirst": "Entsperre deinen Schlüssel in den Einstellungen, um diese Nachricht zu lesen.",
+      "attachmentsTitle": "Entschlüsselte Anhänge",
+      "download": "Herunterladen"
     }
   },
   "messageList": {
@@ -1098,7 +1117,8 @@
       "behavior": "Verhalten",
       "plugins": "Plugins",
       "backup": "Sicherung",
-      "mailSignIn": "E-Mail-Anbieter"
+      "mailSignIn": "E-Mail-Anbieter",
+      "encryption": "Verschlüsselung"
     },
     "accounts": {
       "title": "E-Mail-Konten",
@@ -2114,6 +2134,33 @@
       "empty": "In dieser Version sind keine Plugins verfügbar.",
       "error": "Das Plugin konnte nicht aktualisiert werden. Bitte versuchen Sie es erneut.",
       "configureIn": "Optionen in {{location}} konfigurieren"
+    },
+    "pgp": {
+      "title": "PGP-Verschlüsselung",
+      "intro": "Ende-zu-Ende-Verschlüsselung mit OpenPGP. Dein privater Schlüssel wird nur in diesem Browser unter deiner Passphrase verschlüsselt gespeichert.",
+      "yourKey": "Dein Schlüssel",
+      "yourKeyHelp": "Importiere deinen privaten Schlüssel einmal pro Gerät. An dich verschlüsselte Post wird beim Öffnen entschlüsselt; beim Senden wird auch an dich selbst verschlüsselt, damit Gesendet-Ordner lesbar bleiben.",
+      "unlocked": "Entsperrt",
+      "locked": "Gesperrt",
+      "keyInfo": "{{emails}} · {{fingerprint}}",
+      "exportPublic": "Öffentlichen Schlüssel exportieren",
+      "lock": "Sperren",
+      "replaceKey": "Privaten Schlüssel ersetzen (.asc)",
+      "armoredLabel": "Privater Schlüssel im ASCII-Armor-Format (.asc)",
+      "passphraseLabel": "Schlüssel-Passphrase",
+      "passphraseHint": "Die Passphrase verschlüsselt den Schlüssel auf diesem Gerät. Sie wird nie an den Server gesendet. Kein Wiederherstellen möglich: bewahre ein Backup deines Schlüssels auf.",
+      "import": "Schlüssel importieren",
+      "unlockTitle": "Schlüssel entsperren",
+      "unlock": "Entsperren",
+      "remove": "Schlüssel entfernen",
+      "removeConfirm": "Wirklich entfernen?",
+      "contactsTitle": "Öffentliche Schlüssel von Kontakten",
+      "contactsHelp": "Importiere den öffentlichen Schlüssel jeder Person, an die du verschlüsselt schreiben willst.",
+      "noContacts": "Keine Kontaktschlüssel importiert.",
+      "contactEmail": "E-Mail-Adresse",
+      "contactEmailInvalid": "Gib eine gültige E-Mail-Adresse ein.",
+      "addContact": "Schlüssel hinzufügen",
+      "removeContact": "Entfernen"
     }
   },
   "blockList": {

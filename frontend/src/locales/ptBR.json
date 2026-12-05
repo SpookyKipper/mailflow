@@ -285,7 +285,13 @@
       "undoFailedOpen": "Não foi possível desfazer. Abra-a em Agendados."
     },
     "selectAccount": "Escolha uma conta para enviar",
-    "smtpAuthDisabled": "A Microsoft desativou o envio por apps de e-mail (SMTP) nesta conta. Você ainda pode enviar pelo Outlook na web. Em uma conta corporativa ou de estudante, o administrador pode reativá-lo."
+    "smtpAuthDisabled": "A Microsoft desativou o envio por apps de e-mail (SMTP) nesta conta. Você ainda pode enviar pelo Outlook na web. Em uma conta corporativa ou de estudante, o administrador pode reativá-lo.",
+    "encrypt": {
+      "title": "Criptografar mensagem (OpenPGP)",
+      "needUnlock": "Desbloqueie primeiro sua chave PGP (Configurações → Segurança e privacidade → Criptografia).",
+      "missingKeys": "Nenhuma chave pública importada para: {{addresses}}",
+      "noAttachments": "Anexos ainda não podem ser enviados criptografados. Remova-os ou desative a criptografia."
+    }
   },
   "message": {
     "find": {
@@ -428,6 +434,19 @@
       "title": "Adiado até {{when}}",
       "failTitle": "Não foi possível alterar o horário",
       "failBody": "O horário anterior foi mantido. Tente novamente."
+    },
+    "pgp": {
+      "title": "Mensagem criptografada",
+      "noKey": "Esta mensagem está criptografada. Importe sua chave privada PGP para lê-la.",
+      "openSettings": "Abrir configurações",
+      "passphrase": "Frase da chave",
+      "decrypt": "Descriptografar",
+      "decrypting": "Descriptografando…",
+      "wrongPassphrase": "Frase secreta incorreta.",
+      "failed": "Falha ao descriptografar.",
+      "lockedFirst": "Desbloqueie sua chave nas configurações para descriptografar esta mensagem.",
+      "attachmentsTitle": "Anexos descriptografados",
+      "download": "Baixar"
     }
   },
   "messageList": {
@@ -1098,7 +1117,8 @@
       "behavior": "Comportamento",
       "plugins": "Plugins",
       "backup": "Backup",
-      "mailSignIn": "Provedores de e-mail"
+      "mailSignIn": "Provedores de e-mail",
+      "encryption": "Criptografia"
     },
     "rules": {
       "title": "Regras da caixa de entrada",
@@ -2114,6 +2134,33 @@
       "empty": "Nenhum plugin disponível nesta build.",
       "error": "Não foi possível atualizar o plugin. Tente novamente.",
       "configureIn": "Configure as opções em {{location}}"
+    },
+    "pgp": {
+      "title": "Criptografia PGP",
+      "intro": "Criptografia de ponta a ponta com OpenPGP. Sua chave privada é guardada criptografada sob sua frase secreta, somente neste navegador.",
+      "yourKey": "Sua chave",
+      "yourKeyHelp": "Importe sua chave privada uma vez por dispositivo. Mensagens criptografadas para você são descriptografadas ao abrir; o envio também criptografa para você mesmo, assim as cópias enviadas continuam legíveis.",
+      "unlocked": "Destravada",
+      "locked": "Travada",
+      "keyInfo": "{{emails}} · {{fingerprint}}",
+      "exportPublic": "Exportar chave pública",
+      "lock": "Travar",
+      "replaceKey": "Substituir chave privada (.asc)",
+      "armoredLabel": "Chave privada blindada (.asc)",
+      "passphraseLabel": "Frase da chave",
+      "passphraseHint": "A frase secreta criptografa a chave neste dispositivo. Ela nunca é enviada ao servidor. Não há recuperação: mantenha um backup da sua chave.",
+      "import": "Importar chave",
+      "unlockTitle": "Desbloquear chave",
+      "unlock": "Destravar",
+      "remove": "Remover chave",
+      "removeConfirm": "Remover mesmo?",
+      "contactsTitle": "Chaves públicas dos contatos",
+      "contactsHelp": "Importe a chave pública de cada pessoa para quem quiser enviar mensagens criptografadas.",
+      "noContacts": "Nenhuma chave de contato importada.",
+      "contactEmail": "Endereço de e-mail",
+      "contactEmailInvalid": "Informe um endereço de e-mail válido.",
+      "addContact": "Adicionar chave",
+      "removeContact": "Remover"
     }
   },
   "blockList": {

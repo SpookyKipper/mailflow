@@ -285,7 +285,13 @@
       "undoFailedOpen": "Undo failed. Open it from Scheduled."
     },
     "selectAccount": "Choose an account to send from",
-    "smtpAuthDisabled": "Microsoft has turned off sending from mail apps (SMTP) for this account. You can still send from Outlook on the web. For a work or school account, your admin can turn it back on."
+    "smtpAuthDisabled": "Microsoft has turned off sending from mail apps (SMTP) for this account. You can still send from Outlook on the web. For a work or school account, your admin can turn it back on.",
+    "encrypt": {
+      "title": "Encrypt message (OpenPGP)",
+      "needUnlock": "Unlock your PGP key first (Settings → Security & Privacy → Encryption).",
+      "missingKeys": "No public key imported for: {{addresses}}",
+      "noAttachments": "Attachments cannot be sent encrypted yet. Remove them or turn off encryption."
+    }
   },
   "message": {
     "find": {
@@ -428,6 +434,19 @@
       "title": "Snoozed until {{when}}",
       "failTitle": "Could not change the snooze time",
       "failBody": "It keeps its earlier time. Try again."
+    },
+    "pgp": {
+      "title": "Encrypted message",
+      "noKey": "This message is encrypted. Import your PGP private key to read it.",
+      "openSettings": "Open settings",
+      "passphrase": "Key passphrase",
+      "decrypt": "Decrypt",
+      "decrypting": "Decrypting…",
+      "wrongPassphrase": "Wrong passphrase.",
+      "failed": "Decryption failed.",
+      "lockedFirst": "Unlock your key in Settings to decrypt this message.",
+      "attachmentsTitle": "Decrypted attachments",
+      "download": "Download"
     }
   },
   "messageList": {
@@ -1098,7 +1117,8 @@
       "behavior": "Behavior",
       "plugins": "Plugins",
       "backup": "Backup",
-      "mailSignIn": "Email providers"
+      "mailSignIn": "Email providers",
+      "encryption": "Encryption"
     },
     "rules": {
       "title": "Inbox rules",
@@ -2114,6 +2134,33 @@
       "empty": "No plugins are available in this build.",
       "error": "Couldn't update the plugin. Please try again.",
       "configureIn": "Configure options in {{location}}"
+    },
+    "pgp": {
+      "title": "PGP Encryption",
+      "intro": "End-to-end encryption with OpenPGP. Your private key is stored encrypted under your passphrase, in this browser only.",
+      "yourKey": "Your key",
+      "yourKeyHelp": "Import your private key once per device. Mail encrypted to you is decrypted on open; sending encrypts to yourself as well, so your Sent copies stay readable.",
+      "unlocked": "Unlocked",
+      "locked": "Locked",
+      "keyInfo": "{{emails}} · {{fingerprint}}",
+      "exportPublic": "Export public key",
+      "lock": "Lock",
+      "replaceKey": "Replace private key (.asc)",
+      "armoredLabel": "Armored private key (.asc)",
+      "passphraseLabel": "Key passphrase",
+      "passphraseHint": "The passphrase encrypts the key on this device. It is never sent to the server. There is no recovery: keep a backup of your key.",
+      "import": "Import key",
+      "unlockTitle": "Unlock key",
+      "unlock": "Unlock",
+      "remove": "Remove key",
+      "removeConfirm": "Really remove?",
+      "contactsTitle": "Contact public keys",
+      "contactsHelp": "Import the public key of everyone you want to send encrypted mail to.",
+      "noContacts": "No contact keys imported.",
+      "contactEmail": "Email address",
+      "contactEmailInvalid": "Enter a valid email address.",
+      "addContact": "Add key",
+      "removeContact": "Remove"
     }
   },
   "blockList": {

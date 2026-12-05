@@ -634,6 +634,19 @@
       "title": "Odloženo do {{when}}",
       "failTitle": "Čas návratu se nepodařilo změnit",
       "failBody": "Zůstává původní čas. Zkuste to znovu."
+    },
+    "pgp": {
+      "title": "Šifrovaná zpráva",
+      "noKey": "Tato zpráva je zašifrovaná. Pro její přečtení importujte svůj soukromý klíč PGP.",
+      "openSettings": "Otevřít nastavení",
+      "passphrase": "Heslová fráze klíče",
+      "decrypt": "Dešifrovat",
+      "decrypting": "Dešifruje se…",
+      "wrongPassphrase": "Nesprávná heslová fráze.",
+      "failed": "Dešifrování se nezdařilo.",
+      "lockedFirst": "Pro dešifrování této zprávy odemkněte klíč v nastavení.",
+      "attachmentsTitle": "Dešifrované přílohy",
+      "download": "Stáhnout"
     }
   },
   "compose": {
@@ -826,7 +839,13 @@
       "undoFailedOpen": "Vrácení se nepodařilo. Otevřete ji v Naplánovaných."
     },
     "selectAccount": "Vyberte účet, ze kterého odeslat",
-    "smtpAuthDisabled": "Microsoft pro tento účet vypnul odesílání z poštovních aplikací (SMTP). Z Outlooku na webu můžete odesílat dál. U pracovního nebo školního účtu ho může znovu zapnout váš správce."
+    "smtpAuthDisabled": "Microsoft pro tento účet vypnul odesílání z poštovních aplikací (SMTP). Z Outlooku na webu můžete odesílat dál. U pracovního nebo školního účtu ho může znovu zapnout váš správce.",
+    "encrypt": {
+      "title": "Zašifrovat zprávu (OpenPGP)",
+      "needUnlock": "Nejprve odemkněte svůj klíč PGP (Nastavení → Zabezpečení a soukromí → Šifrování).",
+      "missingKeys": "Není importován veřejný klíč pro: {{addresses}}",
+      "noAttachments": "Přílohy zatím nelze posílat šifrovaně. Odeberte je nebo vypněte šifrování."
+    }
   },
   "notifications": {
     "newMessage": "Nová zpráva"
@@ -1295,7 +1314,8 @@
       "behavior": "Chování",
       "plugins": "Pluginy",
       "backup": "Záloha",
-      "mailSignIn": "Poskytovatelé e-mailu"
+      "mailSignIn": "Poskytovatelé e-mailu",
+      "encryption": "Šifrování"
     },
     "categories": {
       "title": "Kategorie e-mailů",
@@ -2318,6 +2338,33 @@
       "remove": "Odebrat",
       "add": "Přidat akci",
       "count": "Počet akcí: {{n}} z {{max}}"
+    },
+    "pgp": {
+      "title": "PGP šifrování",
+      "intro": "Šifrování end-to-end pomocí OpenPGP. Váš soukromý klíč je uložen zašifrovaný pod vaší heslovou frází, jen v tomto prohlížeči.",
+      "yourKey": "Váš klíč",
+      "yourKeyHelp": "Importujte soukromý klíč jednou na zařízení. Pošta zašifrovaná pro vás se dešifruje při otevření; odesílání šifruje i pro vás, takže kopie v Odeslaných zůstanou čitelné.",
+      "unlocked": "Odemčeno",
+      "locked": "Zamčeno",
+      "keyInfo": "{{emails}} · {{fingerprint}}",
+      "exportPublic": "Exportovat veřejný klíč",
+      "lock": "Zamknout",
+      "replaceKey": "Nahradit soukromý klíč (.asc)",
+      "armoredLabel": "Soukromý klíč v ASCII armor (.asc)",
+      "passphraseLabel": "Heslová fráze klíče",
+      "passphraseHint": "Heslová fráze zašifruje klíč na tomto zařízení. Serveru se nikdy neposílá. Obnova není možná: uschovejte si zálohu klíče.",
+      "import": "Importovat klíč",
+      "unlockTitle": "Odemknout klíč",
+      "unlock": "Odemknout",
+      "remove": "Odebrat klíč",
+      "removeConfirm": "Skutečně odebrat?",
+      "contactsTitle": "Veřejné klíče kontaktů",
+      "contactsHelp": "Importujte veřejný klíč každého, komu chcete posílat šifrovanou poštu.",
+      "noContacts": "Nejsou importovány žádné klíče kontaktů.",
+      "contactEmail": "E-mailová adresa",
+      "contactEmailInvalid": "Zadejte platnou e-mailovou adresu.",
+      "addContact": "Přidat klíč",
+      "removeContact": "Odebrat"
     }
   },
   "diagnostics": {

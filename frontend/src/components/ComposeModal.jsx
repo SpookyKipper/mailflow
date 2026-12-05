@@ -40,6 +40,8 @@ import { aiReplyAvailable, loadReplyConversation, buildReplyPrompt, MAX_INSTRUCT
 import { frameGeometry } from '../utils/frameGeometry.js';
 import { AI_MESSAGE_MAX_CHARS } from '../aiActions.js';
 import { stripTags } from '../utils/stripTags.js';
+import { encryptInlineSendPayload } from '../utils/pgpSend.js';
+import { usePgpState } from '../hooks/usePgpState.js';
 import { aiTextToHtml } from '../utils/aiText.js';
 import { browserTimeZone, checkSendAt, formatSendAt } from '../utils/scheduleTimes.js';
 import {
@@ -342,6 +344,13 @@ export default function ComposeModal() {
   const [showCcBccMenu, setShowCcBccMenu] = useState(false);
   const [ccBccMenuPos, setCcBccMenuPos] = useState(null);
   const ccBccMenuBtnRef = useRef(null);
+  // Encrypt this message with OpenPGP (inline). Session-only on purpose, like the priority:
+  // encryption is a per-message decision, not a persistent preference. While it is on, draft
+  // autosave is suspended — a draft saved to the server would hold the message in plaintext.
+  const [encryptOn, setEncryptOn] = useState(false);
+  const encryptOnRef = useRef(false);
+  encryptOnRef.current = encryptOn;
+  const pgp = usePgpState();
   const [draftUid, setDraftUid] = useState(() => composeData?.draftUid ?? null);
   const [savingDraft, setSavingDraft] = useState(false);
   // Given back with a message reopened after undo send; drafts do not carry attachments.
@@ -1271,9 +1280,40 @@ export default function ComposeModal() {
     }
     const built = buildSendPayload(accountId, aliasId);
     const { savedDraft, hasDraft, payload } = built;
+    // Encrypted send (utils/pgpSend.js): everything the user wrote — signature and quoted
+    // original included — goes into one armored text body. Files cannot be encrypted this
+    // way, so the send is refused loudly rather than delivering them in the clear.
+    let sendPayload = payload;
+    if (encryptOn) {
+      if (attachments.length || fwdAttachments.length) {
+        setError(t('compose.encrypt.noAttachments'));
+        sendingRef.current = false;
+        setSending(false);
+        return;
+      }
+      if (!pgp.unlocked) {
+        setError(t('compose.encrypt.needUnlock'));
+        sendingRef.current = false;
+        setSending(false);
+        return;
+      }
+      try {
+        const encrypted = await encryptInlineSendPayload(payload, {
+          recipientEmails: [...built.toFinal, ...built.ccFinal, ...built.bccFinal],
+        });
+        sendPayload = { ...payload, ...encrypted };
+      } catch (err) {
+        setError(err?.code === 'PGP_MISSING_KEYS'
+          ? t('compose.encrypt.missingKeys', { addresses: err.missing.join(', ') })
+          : (err.message || t('common.error', { message: '' })));
+        sendingRef.current = false;
+        setSending(false);
+        return;
+      }
+    }
     try {
       const sendResult = await api.post('/mail/send', {
-        ...payload,
+        ...sendPayload,
         // The server holds the message this long so it can still be undone, and deletes the
         // draft only once the message is delivered.
         undoSeconds: UNDO_SEND_SECONDS,
@@ -1913,6 +1953,9 @@ export default function ComposeModal() {
       // Turned off in Settings (#810): read at each trigger, so the change reaches a message
       // already open. Save draft, saving on close and a switch to another message still save.
       if (!useStore.getState().autosaveDrafts) return;
+      // An encrypted message must not reach the server as a plaintext draft. The user saves
+      // it deliberately with the draft button, which keeps working.
+      if (encryptOnRef.current) return;
       const s = autosaveRef.current;
       if (!s) return;
       const ok = shouldAutosave({
@@ -2113,6 +2156,33 @@ export default function ComposeModal() {
       onPaste={pasteWithoutPageColors}
       style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6, outline: 'none' }}
     />
+  );
+
+  // Encrypt this message (inline PGP), beside the signature toggle in the footer. Sending
+  // refuses with a message when the key is locked or a recipient has no imported public key
+  // (see handleSend), so the toggle alone never sends unencrypted content by accident.
+  const renderEncryptToggle = () => (
+    <button type="button"
+      title={t('compose.encrypt.title')}
+      aria-label={t('compose.encrypt.title')}
+      aria-pressed={encryptOn}
+      disabled={sending}
+      onMouseDown={e => e.preventDefault()}
+      onClick={() => setEncryptOn(on => !on)}
+      style={{
+        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+        padding: isMobile ? '6px 4px' : '3px 6px', border: 'none', borderRadius: 4,
+        background: encryptOn ? 'var(--bg-hover)' : 'none',
+        color: encryptOn ? 'var(--accent)' : 'var(--text-secondary)',
+        cursor: sending ? 'default' : 'pointer', flex: isMobile ? 1 : undefined,
+        WebkitTapHighlightColor: 'transparent',
+      }}>
+      <svg width={isMobile ? 16 : 13} height={isMobile ? 16 : 13} viewBox="0 0 24 24"
+        fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+        <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+        <path d="M7 11V7a5 5 0 0110 0v4" />
+      </svg>
+    </button>
   );
 
   // Signature on/off for this message (#555), shown only when there is a signature to turn on.
@@ -3546,6 +3616,7 @@ export default function ComposeModal() {
         )}
         {plaintextEmail && renderSignatureToggle()}
         {plaintextEmail && <PluginSlot name="compose-actions" ctx={composerPluginContext} />}
+        {renderEncryptToggle()}
 
         {error && <span style={{ fontSize: 12, color: 'var(--red)', flex: 1 }}>{error}</span>}
 

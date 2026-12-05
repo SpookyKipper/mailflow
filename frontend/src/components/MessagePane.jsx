@@ -36,6 +36,9 @@ import { buildPrintDocument, openPrintWindow, printInWindow } from '../utils/pri
 import AiResultBox from './AiResultBox.jsx';
 import { useAiActions } from '../hooks/useAiActions.js';
 import AttachmentStrip from './AttachmentStrip.jsx';
+import PgpDecryptPanel from './PgpDecryptPanel.jsx';
+import PgpAttachmentList from './PgpAttachmentList.jsx';
+import { detectPgpBody } from '../utils/pgpDetection.js';
 import {
   ActionBtn, MessageTools, ReplySplitButton, RemoteImagesNotice, UnsubscribeNotice, TOUCH_MIN,
   AiReplyIcon, ForwardIcon, ArchiveIcon, MoveIcon, SpamIcon, HamIcon, TodoistIcon, ReadStateIcon, HeadersIcon,
@@ -226,6 +229,15 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
   const [bodyError, setBodyError] = useState(null);
   const [retryKey, setRetryKey] = useState(0);
   const [loadingBody, setLoadingBody] = useState(false);
+  // The decrypted content of an encrypted message (inline PGP or PGP/MIME), replacing the
+  // fetched body in the render below. Kept out of bodyCache: that holds what the server
+  // stores, and this is plaintext.
+  const [pgpBody, setPgpBody] = useState(null);
+  const pgpDetection = useMemo(() => detectPgpBody(body), [body]);
+  // While an encrypted message is not decrypted yet, its own text (the armor, or nothing)
+  // stays hidden behind the decrypt panel.
+  const pgpHidden = Boolean(pgpDetection && pgpDetection.kind !== 'none') && !pgpBody;
+  const shownBody = pgpBody || body;
   const [savingAllow, setSavingAllow] = useState(false);
   const [paneScrolled, setPaneScrolled] = useState(false);
   const [showHeaderModal, setShowHeaderModal] = useState(false);
@@ -262,9 +274,9 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
   // useMemo so prepared is available in the same render as body.html — no extra frame,
   // no flash of empty content between skeleton-gone and email-shown.
   const prepared = useMemo(() => {
-    if (!USE_DIV_RENDER || !body?.html) return null;
-    return prepareEmailHtml(body.html, windowMode ? `w${message?.id ?? 'preview'}` : String(message?.id ?? 'preview'));
-  }, [body?.html, message?.id, windowMode]);
+    if (!USE_DIV_RENDER || !shownBody?.html) return null;
+    return prepareEmailHtml(shownBody.html, windowMode ? `w${message?.id ?? 'preview'}` : String(message?.id ?? 'preview'));
+  }, [shownBody?.html, message?.id, windowMode]);
   const outerRef = useRef(null);
   const scaleRef = useRef(null);
   const innerRef = useRef(null);
@@ -395,6 +407,7 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
 
     // Clear previous content immediately so stale body never shows for a new message
     setBody(null);
+    setPgpBody(null);
     setBodyError(null);
     setLoadingBody(true);
 
@@ -609,7 +622,9 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
   // Both drafts are built by the shared util, so replying from the list, from the
   // reading pane, from a conversation and from GTD triage all produce the same draft.
   // The body is already loaded here, so it is handed over rather than refetched.
-  const loadedBody = async () => body;
+  // Reply and forward quote what the user reads: the decrypted content when the message was
+  // decrypted, the fetched body otherwise.
+  const loadedBody = async () => pgpBody || body;
 
   const handleReply = (replyAll = false, { aiReply = false } = {}) => {
     if (!message) return;
@@ -1290,14 +1305,14 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
   // Shown dark, and whether this message offers the toggle: only in a dark theme, and only for a
   // body that can be shown dark (utils/darkScheme.js). The experimental div renderer does not
   // apply a sender's dark design, so with it HTML stays as sent.
-  const darkCapable = Boolean(message) && !(USE_DIV_RENDER && body?.html);
-  const bodyDark = darkCapable && showDark({ body, themeKey: theme, setting: darkEmailBodies, override: darkChoice[message.id] });
-  const darkToggleShown = darkCapable && isDarkTheme(theme) && canShowDark(body);
+  const darkCapable = Boolean(message) && !(USE_DIV_RENDER && shownBody?.html);
+  const bodyDark = darkCapable && showDark({ body: shownBody, themeKey: theme, setting: darkEmailBodies, override: darkChoice[message.id] });
+  const darkToggleShown = darkCapable && isDarkTheme(theme) && canShowDark(shownBody);
   // What the frame actually shows: HTML asked for dark is left as sent when showing it dark would
   // make text unreadable (utils/darkBody.js). Until the frame says, it is taken as dark, so the
   // card does not flash white.
   const frameResult = darkResult?.id === selectedMessageId ? darkResult : null;
-  const darkRefused = Boolean(body?.html) && bodyDark && frameResult?.requested === true && frameResult.outcome === 'light';
+  const darkRefused = Boolean(shownBody?.html) && bodyDark && frameResult?.requested === true && frameResult.outcome === 'light';
   const shownDark = bodyDark && !darkRefused;
   const toggleDark = () => {
     if (darkRefused) return;
@@ -1322,7 +1337,7 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
     { key: 'print', label: t('message.print'), title: withShortcut(t('message.print'), 'printMessage'), icon: <PrintIcon />, onClick: handlePrint },
     darkToggleShown && { key: 'dark', label: darkToggleLabel, icon: <DarkToggleIcon shownDark={shownDark} />, onClick: toggleDark, pressed: shownDark, disabled: darkRefused },
   ].filter(Boolean) : [];
-  const aiTools = aiStatus?.enabled && aiStatus?.features?.summarize && body ? {
+  const aiTools = aiStatus?.enabled && aiStatus?.features?.summarize && shownBody ? {
     items: [{ ...BUILTIN_SUMMARIZE, label: t('message.summarize') }, ...(aiActions || [])],
     results: aiResults,
     onRun: action => runAiAction(action),
@@ -1571,6 +1586,24 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
           </div>
         )}
 
+        {/* Encrypted message (inline PGP or PGP/MIME): the decrypt panel until it is decrypted,
+            then the decrypted files join the regular strip above. */}
+        {pgpHidden && !loadingBody && !bodyError && (
+          <div style={{ marginBottom: 20 }}>
+            <PgpDecryptPanel
+              key={message.id}
+              messageId={message.id}
+              detection={pgpDetection}
+              onDecrypted={setPgpBody}
+            />
+          </div>
+        )}
+        {pgpBody?.attachments?.length > 0 && (
+          <div style={{ marginBottom: 20 }}>
+            <PgpAttachmentList attachments={pgpBody.attachments} />
+          </div>
+        )}
+
         {/* AI action results — pinned boxes above the message (#204) */}
         {Object.keys(aiResults).length > 0 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
@@ -1638,7 +1671,7 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
         )}
 
         {/* No content */}
-        {!loadingBody && !bodyError && body && !body.html && !body.text && (
+        {!loadingBody && !bodyError && body && !body.html && !body.text && !pgpHidden && (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 12, padding: '20px 0' }}>
             <div style={{ fontSize: 14, color: 'var(--text-tertiary)' }}>
               {t('message.noContent')}
@@ -1660,7 +1693,7 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
       </div>
 
       {/* HTML email — iframe sized to full content height; outer container scrolls */}
-      {!loadingBody && !bodyError && body?.html && (
+      {!loadingBody && !bodyError && !pgpHidden && shownBody?.html && (
         <div style={{ padding: isMobile ? '0 0 16px' : '0 28px 24px' }}>
           {/* Unsubscribe banner — shown for newsletter messages that have a List-Unsubscribe header */}
           {message.list_unsubscribe && !message.unsubscribed_at && unsubscribeStatus !== 'done' && (
@@ -1696,7 +1729,7 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
             </div>
           )}
 
-          {body.hasBlockedRemoteImages && (
+          {shownBody.hasBlockedRemoteImages && (
             <RemoteImagesNotice
               fromEmail={message.from_email}
               onLoad={handleLoadImages}
@@ -1747,7 +1780,7 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
             ) : (
               <MessageBodyView
                 iframeRef={iframeRef}
-                body={body}
+                body={shownBody}
                 dark={bodyDark}
                 onDarkResult={result => setDarkResult({ id: selectedMessageId, ...result })}
                 messageId={selectedMessageId}
@@ -1761,7 +1794,7 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
       )}
 
       {/* Plain-text email — no internal scroll, outer container handles it */}
-      {!loadingBody && !bodyError && body?.text && !body?.html && (
+      {!loadingBody && !bodyError && !pgpHidden && shownBody?.text && !shownBody?.html && (
         <div style={{
           padding: isMobile ? '0 0px 16px' : '0 28px 24px',
         }}>
@@ -1802,7 +1835,7 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
             // and React writes this body in one piece, so the translator has nothing of React's
             // to break in here.
             translate="yes"
-            dangerouslySetInnerHTML={{ __html: linkifyText(body.text) }}
+            dangerouslySetInnerHTML={{ __html: linkifyText(shownBody.text) }}
           />
         </div>
       )}

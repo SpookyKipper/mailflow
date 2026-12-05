@@ -285,7 +285,13 @@
       "undoFailedOpen": "No se pudo deshacer. Ábrelo desde Programados."
     },
     "selectAccount": "Elige una cuenta desde la que enviar",
-    "smtpAuthDisabled": "Microsoft ha desactivado el envío desde aplicaciones de correo (SMTP) en esta cuenta. Puedes seguir enviando desde Outlook en la web. Si es una cuenta profesional o educativa, tu administrador puede volver a activarlo."
+    "smtpAuthDisabled": "Microsoft ha desactivado el envío desde aplicaciones de correo (SMTP) en esta cuenta. Puedes seguir enviando desde Outlook en la web. Si es una cuenta profesional o educativa, tu administrador puede volver a activarlo.",
+    "encrypt": {
+      "title": "Cifrar mensaje (OpenPGP)",
+      "needUnlock": "Desbloquea primero tu clave PGP (Ajustes → Seguridad y privacidad → Cifrado).",
+      "missingKeys": "No hay clave pública importada para: {{addresses}}",
+      "noAttachments": "Los adjuntos aún no se pueden enviar cifrados. Quítalos o desactiva el cifrado."
+    }
   },
   "message": {
     "find": {
@@ -428,6 +434,19 @@
       "title": "Pospuesto hasta {{when}}",
       "failTitle": "No se pudo cambiar la hora",
       "failBody": "Mantiene la hora anterior. Inténtalo de nuevo."
+    },
+    "pgp": {
+      "title": "Mensaje cifrado",
+      "noKey": "Este mensaje está cifrado. Importa tu clave privada PGP para leerlo.",
+      "openSettings": "Abrir ajustes",
+      "passphrase": "Frase de la clave",
+      "decrypt": "Descifrar",
+      "decrypting": "Descifrando…",
+      "wrongPassphrase": "Frase incorrecta.",
+      "failed": "Error al descifrar.",
+      "lockedFirst": "Desbloquea tu clave en los ajustes para descifrar este mensaje.",
+      "attachmentsTitle": "Adjuntos descifrados",
+      "download": "Descargar"
     }
   },
   "messageList": {
@@ -1098,7 +1117,8 @@
       "behavior": "Comportamiento",
       "plugins": "Complementos",
       "backup": "Copia de seguridad",
-      "mailSignIn": "Proveedores de correo"
+      "mailSignIn": "Proveedores de correo",
+      "encryption": "Cifrado"
     },
     "rules": {
       "title": "Reglas de bandeja de entrada",
@@ -2114,6 +2134,33 @@
       "empty": "No hay complementos disponibles en esta versión.",
       "error": "No se pudo actualizar el complemento. Inténtalo de nuevo.",
       "configureIn": "Configura las opciones en {{location}}"
+    },
+    "pgp": {
+      "title": "Cifrado PGP",
+      "intro": "Cifrado de extremo a extremo con OpenPGP. Tu clave privada se guarda cifrada con tu frase de contraseñ­a, solo en este navegador.",
+      "yourKey": "Tu clave",
+      "yourKeyHelp": "Importa tu clave privada una vez por dispositivo. El correo cifrado para ti se descifra al abrirlo; al enviar también se cifra para ti, así tus copias enviadas siguen siendo legibles.",
+      "unlocked": "Desbloqueada",
+      "locked": "Bloqueada",
+      "keyInfo": "{{emails}} · {{fingerprint}}",
+      "exportPublic": "Exportar clave pública",
+      "lock": "Bloquear",
+      "replaceKey": "Reemplazar clave privada (.asc)",
+      "armoredLabel": "Clave privada blindada (.asc)",
+      "passphraseLabel": "Frase de la clave",
+      "passphraseHint": "La frase cifra la clave en este dispositivo. Nunca se envía al servidor. No hay recuperación: guarda una copia de seguridad de tu clave.",
+      "import": "Importar clave",
+      "unlockTitle": "Desbloquear clave",
+      "unlock": "Desbloquear",
+      "remove": "Quitar clave",
+      "removeConfirm": "¿Quitar de verdad?",
+      "contactsTitle": "Claves públicas de contactos",
+      "contactsHelp": "Importa la clave pública de cada persona a la que quieras enviar correo cifrado.",
+      "noContacts": "No hay claves de contactos importadas.",
+      "contactEmail": "Dirección de correo",
+      "contactEmailInvalid": "Introduce una dirección de correo válida.",
+      "addContact": "Añadir clave",
+      "removeContact": "Quitar"
     }
   },
   "blockList": {

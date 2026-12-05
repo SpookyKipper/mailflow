@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../utils/api.js';
 import { inboxShare } from '../utils/inboxBadge.js';
 import { useTranslation } from 'react-i18next';
@@ -13,6 +13,9 @@ import { openReplyFromMessage, openForwardFromMessage } from '../utils/composeFr
 import { shortcutBus } from '../utils/shortcutBus.js';
 import MessageBodyView from './MessageBodyView.jsx';
 import AttachmentStrip from './AttachmentStrip.jsx';
+import PgpDecryptPanel from './PgpDecryptPanel.jsx';
+import PgpAttachmentList from './PgpAttachmentList.jsx';
+import { detectPgpBody } from '../utils/pgpDetection.js';
 import { isDarkTheme, canShowDark, showDark } from '../utils/darkScheme.js';
 import AiResultBox from './AiResultBox.jsx';
 import { useAiActions } from '../hooks/useAiActions.js';
@@ -60,17 +63,24 @@ export default function ConversationMessageCard({ message, expanded, onToggle, o
   const [unsubscribeStatus, setUnsubscribeStatus] = useState(null);
   const [body, setBody] = useState(null);
   const [error, setError] = useState(null);
+  // The decrypted content of an encrypted message, swapped in for the body in the render
+  // below, exactly as the reading pane does. Never written to bodyCache: that holds what
+  // the server stores, and this is plaintext.
+  const [pgpBody, setPgpBody] = useState(null);
+  const pgpDetection = useMemo(() => detectPgpBody(body), [body]);
+  const pgpHidden = Boolean(pgpDetection && pgpDetection.kind !== 'none') && !pgpBody;
+  const shownBody = pgpBody || body;
   // Dark email bodies (#228): the setting, and this card's own choice made with its toggle.
   const theme = useStore(s => s.theme);
   const darkEmailBodies = useStore(s => s.darkEmailBodies);
   const [darkChoice, setDarkChoice] = useState(undefined);
   // What the frame last showed (see MessageBodyView onDarkResult).
   const [darkResult, setDarkResult] = useState(null);
-  const bodyDark = showDark({ body, themeKey: theme, setting: darkEmailBodies, override: darkChoice });
-  const darkToggleShown = isDarkTheme(theme) && canShowDark(body);
+  const bodyDark = showDark({ body: shownBody, themeKey: theme, setting: darkEmailBodies, override: darkChoice });
+  const darkToggleShown = isDarkTheme(theme) && canShowDark(shownBody);
   // HTML asked for dark is left as sent when showing it dark would make text unreadable
   // (utils/darkBody.js); until the frame says, it is taken as dark so the card does not flash.
-  const darkRefused = Boolean(body?.html) && bodyDark && darkResult?.requested === true && darkResult.outcome === 'light';
+  const darkRefused = Boolean(shownBody?.html) && bodyDark && darkResult?.requested === true && darkResult.outcome === 'light';
   const shownDark = bodyDark && !darkRefused;
   const [loading, setLoading] = useState(false);
   const iframeRef = useRef(null);
@@ -150,7 +160,9 @@ export default function ConversationMessageCard({ message, expanded, onToggle, o
       .finally(() => { if (mountedRef.current) setLoading(false); });
   }, [expanded, message.id]);
 
-  const loadedBody = async () => body;
+  // Reply and forward quote what the user reads: the decrypted content when the message was
+  // decrypted, the fetched body otherwise.
+  const loadedBody = async () => pgpBody || body;
   const ai = useAiActions(message.id, body, message.subject);
 
   // Fills at once, as in the list and the reading pane; put back if the server refuses it.
@@ -392,6 +404,18 @@ export default function ConversationMessageCard({ message, expanded, onToggle, o
           {/* Attachments, the reading pane's strip (#634), where the reading pane has it: above the
               message. The body response already carries them. */}
           <AttachmentStrip messageId={message.id} attachments={body?.attachments} style={{ marginBottom: 12 }} />
+          {/* The encrypted-message decrypt panel, as in the reading pane, and the files that
+              came out of a decrypted PGP/MIME message. */}
+          {pgpHidden && !loading && !error && (
+            <PgpDecryptPanel
+              messageId={message.id}
+              detection={pgpDetection}
+              onDecrypted={setPgpBody}
+            />
+          )}
+          {pgpBody?.attachments?.length > 0 && (
+            <PgpAttachmentList attachments={pgpBody.attachments} />
+          )}
           {/* AI results pinned above the message, as in the reading pane (#204). */}
           {Object.keys(ai.results).length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, margin: '4px 0 12px' }}>
@@ -423,7 +447,7 @@ export default function ConversationMessageCard({ message, expanded, onToggle, o
               saving={savingAllow}
             />
           )}
-          {body?.html && (
+          {!pgpHidden && shownBody?.html && (
             // The same white padded card the reading pane wraps its body in. The frame's
             // stylesheet zeroes body margin and padding, so the only gutter an email has
             // is what the surrounding card provides: the reading pane gives every body
@@ -443,7 +467,7 @@ export default function ConversationMessageCard({ message, expanded, onToggle, o
             }}>
               <MessageBodyView
                 iframeRef={iframeRef}
-                body={body}
+                body={shownBody}
                 dark={bodyDark}
                 onDarkResult={setDarkResult}
                 messageId={message.id}
@@ -451,7 +475,7 @@ export default function ConversationMessageCard({ message, expanded, onToggle, o
               />
             </div>
           )}
-          {!body?.html && body?.text && (
+          {!pgpHidden && !shownBody?.html && shownBody?.text && (
             // translate="yes" undoes <body>'s translate="no" for the message itself; React writes
             // it as the element's whole text, so a translator has no React text node to break.
             <div translate="yes" style={{
@@ -462,7 +486,7 @@ export default function ConversationMessageCard({ message, expanded, onToggle, o
                 padding: '14px 16px 12px', background: 'white', color: '#1a1a1a',
                 borderRadius: 4, border: '1px solid var(--border-subtle)',
               } : {}),
-            }}>{body.text}</div>
+            }}>{shownBody.text}</div>
           )}
 
         </div>

@@ -285,7 +285,13 @@
       "undoFailedOpen": "실행 취소하지 못했습니다. 예약됨에서 여세요."
     },
     "selectAccount": "보낼 계정을 선택하세요",
-    "smtpAuthDisabled": "Microsoft가 이 계정에서 메일 앱(SMTP)으로 보내기를 껐습니다. 웹용 Outlook에서는 계속 보낼 수 있습니다. 회사 또는 학교 계정이라면 관리자가 다시 켤 수 있습니다."
+    "smtpAuthDisabled": "Microsoft가 이 계정에서 메일 앱(SMTP)으로 보내기를 껐습니다. 웹용 Outlook에서는 계속 보낼 수 있습니다. 회사 또는 학교 계정이라면 관리자가 다시 켤 수 있습니다.",
+    "encrypt": {
+      "title": "메시지 암호화 (OpenPGP)",
+      "needUnlock": "먼저 PGP 키 잠금을 해제하세요 (설정 → 보안 및 개인정보 → 암호화).",
+      "missingKeys": "다음 주소의 공개 키가 없습니다: {{addresses}}",
+      "noAttachments": "첨부 파일은 아직 암호화하여 보낼 수 없습니다. 제거하거나 암호화를 끄세요."
+    }
   },
   "message": {
     "printConversation": "대화 인쇄",
@@ -428,6 +434,19 @@
       "title": "{{when}}까지 다시 알림 대기",
       "failTitle": "다시 알림 시간을 변경하지 못했습니다",
       "failBody": "이전 시간이 유지됩니다. 다시 시도하세요."
+    },
+    "pgp": {
+      "title": "암호화된 메시지",
+      "noKey": "이 메시지는 암호화되어 있습니다. 읽으려면 PGP 개인 키를 가져오세요.",
+      "openSettings": "설정 열기",
+      "passphrase": "키 암호 문구",
+      "decrypt": "복호화",
+      "decrypting": "복호화 중…",
+      "wrongPassphrase": "암호 문구가 틀렸습니다.",
+      "failed": "복호화에 실패했습니다.",
+      "lockedFirst": "이 메시지를 복호화하려면 설정에서 키 잠금을 해제하세요.",
+      "attachmentsTitle": "복호화된 첨부 파일",
+      "download": "다운로드"
     }
   },
   "messageList": {
@@ -1097,7 +1116,8 @@
       "plugins": "플러그인",
       "backup": "백업",
       "groupAiExtensions": "AI 및 확장",
-      "mailSignIn": "이메일 제공업체"
+      "mailSignIn": "이메일 제공업체",
+      "encryption": "암호화"
     },
     "close": "닫기",
     "rules": {
@@ -2114,6 +2134,33 @@
       "empty": "이 빌드에서는 플러그인을 사용할 수 없습니다.",
       "description": "계정에 대한 선택적 기능을 켜거나 끄십시오. 플러그인을 활성화하면 자체 설정과 인터페이스가 추가됩니다.",
       "configureIn": "{{location}}에서 옵션 구성"
+    },
+    "pgp": {
+      "title": "PGP 암호화",
+      "intro": "OpenPGP 종단 간 암호화입니다. 개인 키는 이 브라우저에만 암호 문구로 암호화되어 저장됩니다.",
+      "yourKey": "내 키",
+      "yourKeyHelp": "기기마다 한 번 개인 키를 가져오세요. 나에게 암호화된 메일은 열 때 복호화되며, 보내기 시 나에게도 암호화되어 보낸 편지함 사본도 읽을 수 있습니다.",
+      "unlocked": "잠금 해제됨",
+      "locked": "잠김",
+      "keyInfo": "{{emails}} · {{fingerprint}}",
+      "exportPublic": "공개 키 내보내기",
+      "lock": "잠그기",
+      "replaceKey": "개인 키 교체 (.asc)",
+      "armoredLabel": "ASCII armor 개인 키 (.asc)",
+      "passphraseLabel": "키 암호 문구",
+      "passphraseHint": "암호 문구는 이 기기에서 키를 암호화합니다. 서버로 전송되지 않습니다. 복구가 불가능하니 키 백업을 보관하세요.",
+      "import": "키 가져오기",
+      "unlockTitle": "키 잠금 해제",
+      "unlock": "잠금 해제",
+      "remove": "키 제거",
+      "removeConfirm": "정말 제거할까요?",
+      "contactsTitle": "연락처 공개 키",
+      "contactsHelp": "암호화 메일을 보낼 모든 사람의 공개 키를 가져오세요.",
+      "noContacts": "가져온 연락처 키가 없습니다.",
+      "contactEmail": "이메일 주소",
+      "contactEmailInvalid": "올바른 이메일 주소를 입력하세요.",
+      "addContact": "키 추가",
+      "removeContact": "제거"
     }
   },
   "blockList": {
