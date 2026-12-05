@@ -2164,7 +2164,9 @@
       "transferHelp": "将全部密钥导出为文件，在另一台设备上导入，无需重新输入任何内容。私钥仍受口令保护，导入后在此处照常解锁即可。",
       "exportAll": "导出全部密钥",
       "importAll": "从文件导入密钥",
-      "importDone": "已导入 {{keys}} 个密钥和 {{contacts}} 个联系人公钥。"
+      "importDone": "已导入 {{keys}} 个密钥和 {{contacts}} 个联系人公钥。",
+      "exportPrivate": "导出私钥",
+      "exportPrivateHint": "下载存储的密钥，仍受口令保护——即经典的 .asc 文件。"
     }
   },
   "blockList": {

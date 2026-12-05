@@ -81,6 +81,20 @@ export default function PgpSettings() {
     URL.revokeObjectURL(url);
   });
 
+  // The stored private key, still passphrase-encrypted — the classic .asc export, for
+  // backups and for importing into other software.
+  const handleExportPrivateKey = (key) => {
+    const blob = new Blob([key.armored], { type: 'application/pgp-keys' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(key.emails?.[0] || 'privatekey').replace(/[^\w.@-]/g, '_')}-${key.fingerprint.slice(0, 8)}-private-key.asc`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
   const handleRemoveKey = (fingerprint) => {
     if (removeArmed !== fingerprint) { setRemoveArmed(fingerprint); return; }
     setRemoveArmed(null);
@@ -170,6 +184,15 @@ export default function PgpSettings() {
                   {t('admin.pgp.lock')}
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => handleExportPrivateKey(k)}
+                disabled={busy}
+                title={t('admin.pgp.exportPrivateHint')}
+                style={{ ...buttonStyle, padding: '3px 10px', fontSize: 12 }}
+              >
+                {t('admin.pgp.exportPrivate')}
+              </button>
               <button
                 type="button"
                 onClick={() => handleRemoveKey(k.fingerprint)}

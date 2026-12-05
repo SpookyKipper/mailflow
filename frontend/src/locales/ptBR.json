@@ -2164,7 +2164,9 @@
       "transferHelp": "Exporte todas as chaves para um arquivo e importe-o em outro dispositivo — nada precisa ser digitado de novo. As chaves privadas continuam protegidas por suas frases secretas; após importar, desbloqueie-as aqui como de costume.",
       "exportAll": "Exportar todas as chaves",
       "importAll": "Importar chaves de um arquivo",
-      "importDone": "{{keys}} chaves e {{contacts}} chaves de contatos importadas."
+      "importDone": "{{keys}} chaves e {{contacts}} chaves de contatos importadas.",
+      "exportPrivate": "Exportar chave privada",
+      "exportPrivateHint": "Baixa a chave armazenada, ainda protegida por sua frase secreta — como um arquivo .asc clássico."
     }
   },
   "blockList": {

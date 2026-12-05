@@ -2368,7 +2368,9 @@
       "transferHelp": "Exportujte všechny klíče do souboru a importujte jej na jiném zařízení — nic není třeba zadávat znovu. Soukromé klíče zůstávají chráněny svými heslovými frázemi; po importu je zde odemkněte jako obvykle.",
       "exportAll": "Exportovat všechny klíče",
       "importAll": "Importovat klíče ze souboru",
-      "importDone": "Importováno {{keys}} klíčů a {{contacts}} klíčů kontaktů."
+      "importDone": "Importováno {{keys}} klíčů a {{contacts}} klíčů kontaktů.",
+      "exportPrivate": "Exportovat soukromý klíč",
+      "exportPrivateHint": "Stáhne uložený klíč, stále chráněný jeho heslovou frází — jako klasický soubor .asc."
     }
   },
   "diagnostics": {

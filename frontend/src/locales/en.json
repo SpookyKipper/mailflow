@@ -2164,7 +2164,9 @@
       "transferHelp": "Export all keys to a file and import it on another device — nothing has to be retyped. Private keys stay protected by their passphrases; unlock them here as usual after importing.",
       "exportAll": "Export all keys",
       "importAll": "Import keys from file",
-      "importDone": "Imported {{keys}} keys and {{contacts}} contact keys."
+      "importDone": "Imported {{keys}} keys and {{contacts}} contact keys.",
+      "exportPrivate": "Export private key",
+      "exportPrivateHint": "Downloads the stored key, still protected by its passphrase — as a classic .asc file."
     }
   },
   "blockList": {
