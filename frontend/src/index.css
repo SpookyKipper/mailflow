@@ -198,17 +198,6 @@ body, #root {
   to   { opacity: 0; }
 }
 
-@keyframes mobileSlideOut {
-  from { transform: translateX(0); }
-  to   { transform: translateX(100%); }
-}
-
-/* A message or conversation sliding in over the list (a phone). The list itself shifts
-   left beneath it, MailApp's mobile branch, and back on the way out. */
-@keyframes mobileSlideIn {
-  from { transform: translateX(100%); }
-  to   { transform: translateX(0); }
-}
 
 /* Mobile toast (slides up, no sideways) */
 @keyframes toast-in-mobile {

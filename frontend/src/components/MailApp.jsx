@@ -912,24 +912,27 @@ export default function MailApp() {
           <div style={{ flex: 1, overflow: 'hidden', height: '100%', display: showContacts ? 'flex' : 'none' }}>
             {contactsOpened && <Suspense fallback={lazyFallback}><ContactsPage /></Suspense>}
           </div>
-          {/* One message container: the list, with an open message's pane over it — the reading
-              pane is not a page of its own. The list stays mounted beneath, so backing out of a
-              message reveals it mid-slide instead of blank; it leans left while a message is open
-              and comes back as the pane slides out. The lean is on an inner wrapper, so the pane
-              above it does not lean along. */}
+          {/* One message container: an open message's pane beneath, the list above it — the
+              reading pane is not a page of its own and never moves. Opening a message slides the
+              list fully away to reveal the pane (which presents only once its content is ready,
+              via messagePresented); closing slides the list back over it. The list stays mounted
+              beneath nothing: it is always the moving layer. */}
           <div style={{
             flex: 1, position: 'relative', display: !showContacts ? 'flex' : 'none',
             overflow: 'hidden', height: '100%',
           }}>
-            <div style={{
-              position: 'absolute', inset: 0, display: 'flex',
-              transform: !showContacts && selectedMessageId && messagePresented ? 'translateX(-30%)' : 'none',
-              transition: 'transform 0.22s ease',
-            }}>
-              <MessageList />
-            </div>
             <div style={{ position: 'absolute', inset: 0, display: selectedMessageId ? 'flex' : 'none', overflow: 'hidden' }}>
               <ReadingPane />
+            </div>
+            <div
+              data-message-list-slide
+              style={{
+                position: 'absolute', inset: 0, display: 'flex',
+                transform: !showContacts && selectedMessageId && messagePresented ? 'translateX(-100%)' : 'none',
+                transition: 'transform 0.22s ease',
+              }}
+            >
+              <MessageList />
             </div>
           </div>
         </>
