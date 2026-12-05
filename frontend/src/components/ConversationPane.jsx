@@ -184,20 +184,12 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
   // and left and right for the next and previous row of the list, which may be a conversation or a
   // single message (the SwipePager around the stack below).
   const paneRef = useRef(null);
-  // The gesture slides the list back in from its slid-away position; this pane holds still
-  // under it until the close reverses the push.
-  useSwipeBack({
-    enabled: isMobile,
-    rootRef: paneRef,
-    navKey: threadId,
-    onBack: closeOpenMessage,
-    slideSelector: '[data-message-list-slide]',
-  });
+  useSwipeBack({ enabled: isMobile, rootRef: paneRef, navKey: threadId, onBack: closeOpenMessage });
   // Opened like the message pane: nothing shows until the thread has loaded, then the pane
-  // presents WITH its content — it slides in from the right as the list (reading
-  // messagePresented) slides away, same frame and same speed, one push. No blank pane, no
-  // skeleton flashing through the motion. Backing out runs the push in reverse before the
-  // conversation closes (a phone; a swipe-back drives the same push itself).
+  // slides in from the right WITH its content while the list (reading messagePresented)
+  // leans away — one motion, no blank pane, no skeleton flashing through the slide. Backing
+  // out slides the pane back out to the right before the conversation closes (a phone; a
+  // swipe-back slides itself).
   const ready = messages.length > 0 || Boolean(error);
   const { closing: paneClosing, requestClose: requestPaneClose, handleAnimationEnd: onPaneExitEnd } = useExitClose({
     onClose: closeOpenMessage,
@@ -205,12 +197,12 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
     elementRef: paneRef,
     enabled: isMobile,
   });
-  // The push starts only from the frame the pane actually presents. Raised before paint, so
-  // the pane's slide-in and the list's slide-away begin together, not a render apart.
+  // The list leans away only from the frame the pane actually presents. Raised before paint,
+  // so the lean and the slide-in begin together, not a render apart.
   useLayoutEffect(() => {
     if (ready && isMobile && !paneClosing) useStore.getState().setMessagePresented(true);
   }, [ready, isMobile, paneClosing]);
-  // An exit starts: the pane slides out right as the list comes back.
+  // An exit starts: the list comes back while the pane slides out.
   useLayoutEffect(() => {
     if (paneClosing) useStore.getState().setMessagePresented(false);
   }, [paneClosing]);
@@ -316,8 +308,8 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
   // as the stack below: a bare div would collapse to the width of its own text.
   const fill = {
     flex: 1, minWidth: 0, height: '100%', background: 'var(--bg-primary)',
-    // Held invisible until the thread has loaded: the list's reveal then shows real content,
-    // not a skeleton that swaps mid-motion. The pane itself never moves; the list does.
+    // Held invisible until the thread has loaded: the slide-in then presents real content,
+    // not a skeleton that swaps mid-motion.
     visibility: ready || paneClosing ? 'visible' : 'hidden',
   };
 
@@ -369,8 +361,8 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
   );
   // Nothing yet — while the thread loads, its skeleton. The pane must exist from the first
   // render with a selection: returning null left the pane area blank for a frame while the
-  // list beneath was already sliding away, and the presentation only started once loading
-  // state landed, a render late and out of step with the list.
+  // list beneath was already leaning away, and the slide-in only started once loading state
+  // landed, a render late and out of step with the list.
   if (!messages.length) {
     return (
       <div ref={paneRef} style={fill} onAnimationEnd={onPaneExitEnd}>

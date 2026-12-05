@@ -912,32 +912,31 @@ export default function MailApp() {
           <div style={{ flex: 1, overflow: 'hidden', height: '100%', display: showContacts ? 'flex' : 'none' }}>
             {contactsOpened && <Suspense fallback={lazyFallback}><ContactsPage /></Suspense>}
           </div>
-          {/* One message container: the list above the reading pane — the reading pane is not
-              a page of its own. Opening a message slides the list away left while the pane
-              slides in from the right, in the same frame and at the same speed (one push, not
-              two animations): the pane presents only once its content is ready, via
-              messagePresented. Closing runs the same push in reverse — the pane slides out
-              right as the list comes back. */}
+          {/* One message container: the list beneath, an open message's pane sliding in over
+              it, iOS-style — the reading pane is not a page of its own. The pane's wrapper is
+              the only thing that animates: whatever ReadingPane puts inside it (a single
+              message or a whole thread — just different content) rides along; nothing inside
+              animates on its own. Opening, the pane slides in from the right while the list
+              beneath leans left ~30% (parallax); the list stays mounted beneath, so backing
+              out reveals it mid-slide instead of blank. The pane presents only once its
+              content is ready, via messagePresented. */}
           <div style={{
             flex: 1, position: 'relative', display: !showContacts ? 'flex' : 'none',
             overflow: 'hidden', height: '100%',
           }}>
+            <div style={{
+              position: 'absolute', inset: 0, display: 'flex',
+              transform: !showContacts && selectedMessageId && messagePresented ? 'translateX(-30%)' : 'none',
+              transition: 'transform 0.22s ease',
+            }}>
+              <MessageList />
+            </div>
             <div style={{
               position: 'absolute', inset: 0, display: 'flex', overflow: 'hidden',
               transform: !showContacts && selectedMessageId && messagePresented ? 'none' : 'translateX(100%)',
               transition: 'transform 0.22s ease',
             }}>
               <ReadingPane />
-            </div>
-            <div
-              data-message-list-slide
-              style={{
-                position: 'absolute', inset: 0, display: 'flex',
-                transform: !showContacts && selectedMessageId && messagePresented ? 'translateX(-100%)' : 'none',
-                transition: 'transform 0.22s ease',
-              }}
-            >
-              <MessageList />
             </div>
           </div>
         </>
