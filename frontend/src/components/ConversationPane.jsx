@@ -349,18 +349,23 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
       <div style={{ padding: 16, color: 'var(--red, #e03131)' }}>{error}</div>
     </div>
   );
-  if (loading && !messages.length) {
+  // Nothing yet — while the thread loads, its skeleton. The pane must exist from the first
+  // render with a selection: returning null left the pane area blank for a frame while the
+  // list beneath was already leaning away, and the slide-in only started once loading state
+  // landed, a render late and out of step with the list.
+  if (!messages.length) {
     return (
       <div ref={paneRef} style={fill} onAnimationEnd={onPaneExitEnd}>
         {mobileBackBar}
-        <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div className="skeleton-line" style={{ height: 13, width: '48%', borderRadius: 4 }} />
-          <div className="skeleton-line" style={{ height: 13, width: '70%', borderRadius: 4 }} />
-        </div>
+        {loading && (
+          <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div className="skeleton-line" style={{ height: 13, width: '48%', borderRadius: 4 }} />
+            <div className="skeleton-line" style={{ height: 13, width: '70%', borderRadius: 4 }} />
+          </div>
+        )}
       </div>
     );
   }
-  if (!messages.length) return null;
 
   return (
     <div ref={paneRef} style={{ ...fill, display: 'flex', flexDirection: 'column', overflow: 'hidden' }} onAnimationEnd={onPaneExitEnd}>
