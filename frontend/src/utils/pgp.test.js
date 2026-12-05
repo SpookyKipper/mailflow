@@ -49,6 +49,24 @@ describe('import, unlock, lock, remove', () => {
     assert.equal(isUnlocked(), false);
   });
 
+  test('an already passphrase-protected key imports under its own passphrase', async () => {
+    // A Thunderbird/GnuPG export: the private key itself ships encrypted.
+    const protectedArmored = (await openpgp.encryptKey({
+      privateKey: await openpgp.readKey({ armoredKey: keyArmored }),
+      passphrase: 'key-own-pass',
+    })).armor();
+    const meta = await importPrivateKey(protectedArmored, 'key-own-pass');
+    assert.match(meta.fingerprint, /^[0-9A-F]{40}$/);
+    const unlocked = await unlockStoredKey('key-own-pass');
+    assert.equal(unlocked.emails[0], 'me@example.com');
+    lock();
+    // The key's own passphrase is required: anything else is refused at import.
+    await assert.rejects(
+      () => importPrivateKey(protectedArmored, 'not the key passphrase'),
+      err => err.code === 'PGP_KEY_PASSPHRASE_MISMATCH',
+    );
+  });
+
   test('unlocking with the right passphrase works, the wrong one does not', async () => {
     await importPrivateKey(keyArmored, PASSPHRASE);
     await assert.rejects(() => unlockStoredKey('wrong'), /Error|passphrase/i);
