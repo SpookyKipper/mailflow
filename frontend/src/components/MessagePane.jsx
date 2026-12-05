@@ -119,13 +119,18 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
   const paneRef = useRef(null);
   // Backing out of an open message slides the pane back out to the right, the reverse of
   // its slide-in, and only then closes the message (a phone; a phone's swipe-back does its
-  // own sliding and never comes through here).
-  const { closing: paneClosing, requestClose: requestPaneClose, handleAnimationEnd: onPaneExitEnd } = useExitClose({
+  // own sliding and never comes through here). The list beneath reads messageExiting and
+  // slides back in step.
+  const { closing: paneClosing, requestClose: requestExitClose, handleAnimationEnd: onPaneExitEnd } = useExitClose({
     onClose: closeOpenMessage,
     animationName: 'mobileSlideOut',
     elementRef: paneRef,
     enabled: isMobile,
   });
+  const requestPaneClose = useCallback(() => {
+    useStore.getState().setMessageExiting(true);
+    requestExitClose();
+  }, [requestExitClose]);
   const autoMarkReadTimerRef = useRef(null);
   useEffect(() => () => {
     cancelScheduledMarkRead(autoMarkReadTimerRef.current);
@@ -1341,7 +1346,6 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
         animation: paneClosing ? 'mobileSlideOut 0.22s ease forwards' : (isMobile ? 'mobileSlideIn 0.22s ease' : 'none'),
       }}
     >
-      {isMobile && <style>{`@keyframes mobileSlideIn { from { transform: translateX(100%) } to { transform: translateX(0) } }`}</style>}
 
       {/* Back bar: on a phone, and in List first (#596) */}
       {(isMobile || listFirst) && !windowMode && (
