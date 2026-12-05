@@ -55,14 +55,14 @@ export function lock() {
   publish();
 }
 
-// Repairs common copy-paste damage to ASCII armor. RFC 4880 requires a blank line between
-// the header section (the BEGIN line plus any Version/Comment headers) and the base64
-// data, and mail clients and editors that drop blank lines produce keys openpgp.js
-// refuses with "Mandatory blank line between armor headers and armor data". The boundary
-// is recoverable: header lines always contain a colon, base64 lines never do, and an
-// already-present blank line is kept. Anything without a recognizable armor block is
-// returned untouched.
-export function repairArmoredKey(text) {
+// Repairs common copy-paste damage to ASCII armor, keys and encrypted messages alike.
+// RFC 4880 requires a blank line between the header section (the BEGIN line plus any
+// Version/Comment headers) and the base64 data, and mail clients and editors that drop
+// blank lines produce armor openpgp.js refuses with "Mandatory blank line between armor
+// headers and armor data" (GnuPG tolerates it). The boundary is recoverable: header
+// lines always contain a colon, base64 lines never do, and an already-present blank
+// line is kept. Anything without a recognizable armor block is returned untouched.
+export function repairArmor(text) {
   const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
   const begin = lines.findIndex(l => l.startsWith('-----BEGIN PGP '));
   if (begin === -1) return String(text ?? '');
@@ -87,7 +87,7 @@ export function repairArmoredKey(text) {
 // the same fingerprint are replaced. The passphrase never leaves this function.
 export async function importPrivateKey(armored, passphrase) {
   const openpgp = await lib();
-  const repaired = repairArmoredKey(armored);
+  const repaired = repairArmor(armored);
   let key = await openpgp.readKey({ armoredKey: repaired }).catch((err) => {
     throw new Error(`Not a readable OpenPGP key: ${err?.message || 'unknown error'}`);
   });
@@ -166,11 +166,13 @@ export async function ownPublicKeysArmored() {
   return records.map(r => r.publicArmored || r.armored);
 }
 
-// Decrypts an inline PGP block to text, trying every unlocked key.
+// Decrypts an inline PGP block to text, trying every unlocked key. The armor is
+// repaired first: inline messages routinely arrive with the blank line between headers
+// and data eaten by mail clients, which openpgp.js refuses but GnuPG tolerates.
 export async function decryptArmoredText(armored) {
   const openpgp = await lib();
   const { data } = await openpgp.decrypt({
-    message: await openpgp.readMessage({ armoredMessage: armored }),
+    message: await openpgp.readMessage({ armoredMessage: repairArmor(armored) }),
     decryptionKeys: requireUnlocked(),
   });
   return data;
@@ -180,7 +182,7 @@ export async function decryptArmoredText(armored) {
 // octet-stream part, but a binary OpenPGP message is also accepted, as some senders use.
 export async function decryptBytes(bytes) {
   const openpgp = await lib();
-  const text = new TextDecoder().decode(bytes);
+  const text = repairArmor(new TextDecoder().decode(bytes));
   const message = text.startsWith('-----BEGIN PGP MESSAGE-----')
     ? await openpgp.readMessage({ armoredMessage: text })
     : await openpgp.readMessage({ binaryMessage: bytes });
@@ -220,7 +222,7 @@ export async function encryptToArmored(text, { recipientKeys, missing = [] }) {
 // Metadata of an armored public key, for the contact key list.
 export async function describePublicKey(armored) {
   const openpgp = await lib();
-  const key = await openpgp.readKey({ armoredKey: repairArmoredKey(armored) }).catch((err) => {
+  const key = await openpgp.readKey({ armoredKey: repairArmor(armored) }).catch((err) => {
     throw new Error(`Not a readable OpenPGP key: ${err?.message || 'unknown error'}`);
   });
   return {
