@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../utils/api.js';
 import { useMobile } from '../hooks/useMobile.js';
@@ -185,14 +185,27 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
   // single message (the SwipePager around the stack below).
   const paneRef = useRef(null);
   useSwipeBack({ enabled: isMobile, rootRef: paneRef, navKey: threadId, onBack: closeOpenMessage });
-  // Backing out slides the pane back out to the right, the reverse of the message pane's
-  // slide-in, and only then closes the conversation (a phone; a swipe-back slides itself).
+  // Opened like the message pane: nothing shows until the thread has loaded, then the pane
+  // slides in from the right WITH its content while the list (reading messagePresented)
+  // leans away — one motion, no blank pane, no skeleton flashing through the slide. Backing
+  // out slides the pane back out to the right before the conversation closes (a phone; a
+  // swipe-back slides itself).
+  const ready = messages.length > 0 || Boolean(error);
   const { closing: paneClosing, requestClose: requestPaneClose, handleAnimationEnd: onPaneExitEnd } = useExitClose({
     onClose: closeOpenMessage,
     animationName: 'mobileSlideOut',
     elementRef: paneRef,
     enabled: isMobile,
   });
+  // The list leans away only from the frame the pane actually presents. Raised before paint,
+  // so the lean and the slide-in begin together, not a render apart.
+  useLayoutEffect(() => {
+    if (ready && isMobile && !paneClosing) useStore.getState().setMessagePresented(true);
+  }, [ready, isMobile, paneClosing]);
+  // An exit starts: the list comes back while the pane slides out.
+  useLayoutEffect(() => {
+    if (paneClosing) useStore.getState().setMessagePresented(false);
+  }, [paneClosing]);
 
   // The system back button takes the same animated way out as the Back bar's button.
   useEffect(() => {
@@ -295,7 +308,9 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
   // as the stack below: a bare div would collapse to the width of its own text.
   const fill = {
     flex: 1, minWidth: 0, height: '100%', background: 'var(--bg-primary)',
-    animation: paneClosing ? 'mobileSlideOut 0.22s ease forwards' : 'none',
+    // Held invisible until the thread has loaded: the slide-in then presents real content,
+    // not a skeleton that swaps mid-motion.
+    visibility: ready || paneClosing ? 'visible' : 'hidden',
   };
 
   // On a phone this pane replaces the message pane, and with it the only header the
@@ -344,18 +359,23 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
       <div style={{ padding: 16, color: 'var(--red, #e03131)' }}>{error}</div>
     </div>
   );
-  if (loading && !messages.length) {
+  // Nothing yet — while the thread loads, its skeleton. The pane must exist from the first
+  // render with a selection: returning null left the pane area blank for a frame while the
+  // list beneath was already leaning away, and the slide-in only started once loading state
+  // landed, a render late and out of step with the list.
+  if (!messages.length) {
     return (
       <div ref={paneRef} style={fill} onAnimationEnd={onPaneExitEnd}>
         {mobileBackBar}
-        <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div className="skeleton-line" style={{ height: 13, width: '48%', borderRadius: 4 }} />
-          <div className="skeleton-line" style={{ height: 13, width: '70%', borderRadius: 4 }} />
-        </div>
+        {loading && (
+          <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div className="skeleton-line" style={{ height: 13, width: '48%', borderRadius: 4 }} />
+            <div className="skeleton-line" style={{ height: 13, width: '70%', borderRadius: 4 }} />
+          </div>
+        )}
       </div>
     );
   }
-  if (!messages.length) return null;
 
   return (
     <div ref={paneRef} style={{ ...fill, display: 'flex', flexDirection: 'column', overflow: 'hidden' }} onAnimationEnd={onPaneExitEnd}>

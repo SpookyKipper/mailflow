@@ -62,7 +62,7 @@ export default function MailApp() {
     setAccounts, setUnreadCounts, showAdmin,
     setShowAdmin, setAdminTab, composing, composeSession, sidebarCollapsed, layout,
     unreadCounts, selectedAccountId, openCompose, setSelectedAccount,
-    shortcuts, selectedMessageId, setSelectedMessage,
+    shortcuts, selectedMessageId, setSelectedMessage, messagePresented,
     mobileSidebarOpen, setMobileSidebarOpen, addNotification,
     fontSize, showAppBadge, showFaviconBadge,
     sidebarWidth, setSidebarWidth, setIsSidebarResizing,
@@ -912,11 +912,35 @@ export default function MailApp() {
           <div style={{ flex: 1, overflow: 'hidden', height: '100%', display: showContacts ? 'flex' : 'none' }}>
             {contactsOpened && <Suspense fallback={lazyFallback}><ContactsPage /></Suspense>}
           </div>
-          <div style={{ flex: 1, display: !showContacts && !selectedMessageId ? 'flex' : 'none', overflow: 'hidden', height: '100%' }}>
-            <MessageList />
-          </div>
-          <div style={{ flex: 1, display: !showContacts && selectedMessageId ? 'flex' : 'none', overflow: 'hidden', height: '100%' }}>
-            <ReadingPane />
+          {/* One message container: the list beneath, an open message's pane sliding in over
+              it, iOS-style — the reading pane is not a page of its own. The pane's wrapper is
+              the only thing that animates: whatever ReadingPane puts inside it (a single
+              message or a whole thread — just different content) rides along; nothing inside
+              animates on its own. Opening, the pane slides in from the right while the list
+              beneath leans left ~30% (parallax); the list stays mounted beneath, so backing
+              out reveals it mid-slide instead of blank. The pane presents only once its
+              content is ready, via messagePresented. The parked position is explicit layout, not
+              a transform park: the page sits at left: 100%, overflowing the container to the
+              right with its left edge exactly on the screen's right edge, laid out and painted
+              while it waits — so nothing pops or rasterizes late as the slide starts. */}
+          <div style={{
+            flex: 1, position: 'relative', display: !showContacts ? 'flex' : 'none',
+            overflow: 'hidden', height: '100%',
+          }}>
+            <div style={{
+              position: 'absolute', inset: 0, display: 'flex',
+              transform: !showContacts && selectedMessageId && messagePresented ? 'translateX(-30%)' : 'none',
+              transition: 'transform 0.22s ease',
+            }}>
+              <MessageList />
+            </div>
+            <div style={{
+              position: 'absolute', top: 0, bottom: 0, left: '100%', width: '100%', overflow: 'hidden',
+              transform: !showContacts && selectedMessageId && messagePresented ? 'translateX(-100%)' : 'none',
+              transition: 'transform 0.22s ease',
+            }}>
+              <ReadingPane />
+            </div>
           </div>
         </>
       ) : (

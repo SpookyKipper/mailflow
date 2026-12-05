@@ -198,10 +198,6 @@ body, #root {
   to   { opacity: 0; }
 }
 
-@keyframes mobileSlideOut {
-  from { transform: translateX(0); }
-  to   { transform: translateX(100%); }
-}
 
 /* Mobile toast (slides up, no sideways) */
 @keyframes toast-in-mobile {
