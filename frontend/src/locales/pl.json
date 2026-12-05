@@ -2182,7 +2182,12 @@
       "contactEmail": "Adres e-mail",
       "contactEmailInvalid": "Podaj prawidłowy adres e-mail.",
       "addContact": "Dodaj klucz",
-      "removeContact": "Usuń"
+      "removeContact": "Usuń",
+      "transferTitle": "Przenoszenie między urządzeniami",
+      "transferHelp": "Wyeksportuj wszystkie klucze do pliku i zaimportuj go na innym urządzeniu — niczego nie trzeba wpisywać ponownie. Klucze prywatne pozostają chronione hasłami; po zaimportowaniu odblokuj je tutaj jak zwykle.",
+      "exportAll": "Eksportuj wszystkie klucze",
+      "importAll": "Importuj klucze z pliku",
+      "importDone": "Zaimportowano klucze: {{keys}} oraz klucze kontaktów: {{contacts}}."
     }
   },
   "blockList": {

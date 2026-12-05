@@ -15,6 +15,8 @@ import {
   listPrivateKeyRecords,
   savePrivateKeyRecord,
   deletePrivateKeyRecord,
+  listContactKeys,
+  saveContactKey,
 } from './pgpKeys.js';
 
 let openpgpPromise = null;
@@ -55,14 +57,14 @@ export function lock() {
   publish();
 }
 
-// Repairs common copy-paste damage to ASCII armor. RFC 4880 requires a blank line between
-// the header section (the BEGIN line plus any Version/Comment headers) and the base64
-// data, and mail clients and editors that drop blank lines produce keys openpgp.js
-// refuses with "Mandatory blank line between armor headers and armor data". The boundary
-// is recoverable: header lines always contain a colon, base64 lines never do, and an
-// already-present blank line is kept. Anything without a recognizable armor block is
-// returned untouched.
-export function repairArmoredKey(text) {
+// Repairs common copy-paste damage to ASCII armor, keys and encrypted messages alike.
+// RFC 4880 requires a blank line between the header section (the BEGIN line plus any
+// Version/Comment headers) and the base64 data, and mail clients and editors that drop
+// blank lines produce armor openpgp.js refuses with "Mandatory blank line between armor
+// headers and armor data" (GnuPG tolerates it). The boundary is recoverable: header
+// lines always contain a colon, base64 lines never do, and an already-present blank
+// line is kept. Anything without a recognizable armor block is returned untouched.
+export function repairArmor(text) {
   const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
   const begin = lines.findIndex(l => l.startsWith('-----BEGIN PGP '));
   if (begin === -1) return String(text ?? '');
@@ -87,7 +89,7 @@ export function repairArmoredKey(text) {
 // the same fingerprint are replaced. The passphrase never leaves this function.
 export async function importPrivateKey(armored, passphrase) {
   const openpgp = await lib();
-  const repaired = repairArmoredKey(armored);
+  const repaired = repairArmor(armored);
   let key = await openpgp.readKey({ armoredKey: repaired }).catch((err) => {
     throw new Error(`Not a readable OpenPGP key: ${err?.message || 'unknown error'}`);
   });
@@ -166,11 +168,13 @@ export async function ownPublicKeysArmored() {
   return records.map(r => r.publicArmored || r.armored);
 }
 
-// Decrypts an inline PGP block to text, trying every unlocked key.
+// Decrypts an inline PGP block to text, trying every unlocked key. The armor is
+// repaired first: inline messages routinely arrive with the blank line between headers
+// and data eaten by mail clients, which openpgp.js refuses but GnuPG tolerates.
 export async function decryptArmoredText(armored) {
   const openpgp = await lib();
   const { data } = await openpgp.decrypt({
-    message: await openpgp.readMessage({ armoredMessage: armored }),
+    message: await openpgp.readMessage({ armoredMessage: repairArmor(armored) }),
     decryptionKeys: requireUnlocked(),
   });
   return data;
@@ -180,7 +184,7 @@ export async function decryptArmoredText(armored) {
 // octet-stream part, but a binary OpenPGP message is also accepted, as some senders use.
 export async function decryptBytes(bytes) {
   const openpgp = await lib();
-  const text = new TextDecoder().decode(bytes);
+  const text = repairArmor(new TextDecoder().decode(bytes));
   const message = text.startsWith('-----BEGIN PGP MESSAGE-----')
     ? await openpgp.readMessage({ armoredMessage: text })
     : await openpgp.readMessage({ binaryMessage: bytes });
@@ -220,11 +224,63 @@ export async function encryptToArmored(text, { recipientKeys, missing = [] }) {
 // Metadata of an armored public key, for the contact key list.
 export async function describePublicKey(armored) {
   const openpgp = await lib();
-  const key = await openpgp.readKey({ armoredKey: repairArmoredKey(armored) }).catch((err) => {
+  const key = await openpgp.readKey({ armoredKey: repairArmor(armored) }).catch((err) => {
     throw new Error(`Not a readable OpenPGP key: ${err?.message || 'unknown error'}`);
   });
   return {
     fingerprint: key.getFingerprint().toUpperCase(),
     emails: key.users.map(u => u.userID?.email).filter(Boolean),
   };
+}
+
+// Transfer between devices: one JSON file with every stored key. Private keys travel in
+// their stored form — passphrase-encrypted armor — so the file is safe to handle and
+// nothing has to be retyped on the other device; unlocking there works as always.
+const BUNDLE_FORMAT = 'mailflow-pgp-keys';
+const BUNDLE_VERSION = 1;
+
+export async function exportAllKeys() {
+  const [privateKeys, contacts] = await Promise.all([listPrivateKeyRecords(), listContactKeys()]);
+  return JSON.stringify({
+    format: BUNDLE_FORMAT,
+    version: BUNDLE_VERSION,
+    exportedAt: new Date().toISOString(),
+    privateKeys: privateKeys.map(({ fingerprint, emails, armored }) => ({ fingerprint, emails, armored })),
+    contacts: contacts.map(({ email, fingerprint, armored }) => ({ email, fingerprint, armored })),
+  }, null, 2);
+}
+
+export async function importAllKeys(text) {
+  let bundle;
+  try {
+    bundle = JSON.parse(String(text));
+  } catch {
+    throw new Error('Not a MailFlow key export file');
+  }
+  if (bundle?.format !== BUNDLE_FORMAT || !Array.isArray(bundle.privateKeys)) {
+    throw new Error('Not a MailFlow key export file');
+  }
+  const openpgp = await lib();
+  let keys = 0;
+  let contacts = 0;
+  for (const entry of bundle.privateKeys) {
+    const armored = repairArmor(String(entry?.armored || ''));
+    const key = await openpgp.readKey({ armoredKey: armored })
+      .catch(() => { throw new Error('The file contains an unreadable private key'); });
+    if (!key.isPrivate()) throw new Error('The file contains a public key where a private key was expected');
+    const fingerprint = key.getFingerprint().toUpperCase();
+    await savePrivateKeyRecord({
+      fingerprint,
+      emails: key.users.map(u => u.userID?.email).filter(Boolean),
+      armored,
+      publicArmored: key.toPublic().armor(),
+    }, fingerprint);
+    keys++;
+  }
+  for (const entry of bundle.contacts || []) {
+    if (!entry?.email || !entry.armored) continue;
+    await saveContactKey(entry.email, entry.armored, entry.fingerprint || null);
+    contacts++;
+  }
+  return { keys, contacts };
 }

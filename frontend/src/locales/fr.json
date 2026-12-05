@@ -2159,7 +2159,12 @@
       "contactEmail": "Adresse e-mail",
       "contactEmailInvalid": "Saisissez une adresse e-mail valide.",
       "addContact": "Ajouter la clé",
-      "removeContact": "Supprimer"
+      "removeContact": "Supprimer",
+      "transferTitle": "Transfert entre appareils",
+      "transferHelp": "Exportez toutes les clés dans un fichier et importez-le sur un autre appareil — rien à ressaisir. Les clés privées restent protégées par leurs phrases secrètes ; après l’import, déverrouillez-les ici comme d’habitude.",
+      "exportAll": "Exporter toutes les clés",
+      "importAll": "Importer des clés depuis un fichier",
+      "importDone": "{{keys}} clés et {{contacts}} clés de contacts importées."
     }
   },
   "blockList": {

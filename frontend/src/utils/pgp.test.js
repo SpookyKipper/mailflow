@@ -9,7 +9,7 @@ import * as openpgp from 'openpgp';
 import {
   importPrivateKey, unlockKeys, removeKey, listPrivateKeys, isUnlocked, lock,
   isFingerprintUnlocked, decryptArmoredText, decryptBytes, encryptToArmored,
-  describePublicKey, repairArmoredKey,
+  describePublicKey, repairArmor,
 } from './pgp.js';
 import { setPgpKeysBackendForTest } from './pgpKeys.js';
 
@@ -61,19 +61,19 @@ const dropArmorBlankLine = (armored) => {
   return lines.filter((l, i) => i !== firstBlank).join('\n');
 };
 
-describe('repairArmoredKey', () => {
+describe('repairArmor', () => {
   test('restores the mandatory blank line mail clients drop', async () => {
     const damaged = dropArmorBlankLine(keyArmored);
     await assert.rejects(() => openpgp.readKey({ armoredKey: damaged })); // the damage is real
-    const repaired = repairArmoredKey(damaged);
+    const repaired = repairArmor(damaged);
     await openpgp.readKey({ armoredKey: repaired }); // and the repair parses
     assert.equal(await openpgp.readKey({ armoredKey: repaired }).then(k => k.getFingerprint()),
       await openpgp.readKey({ armoredKey: keyArmored }).then(k => k.getFingerprint()));
   });
 
   test('leaves intact armor and non-armor text untouched', () => {
-    assert.equal(repairArmoredKey(keyArmored), keyArmored);
-    assert.equal(repairArmoredKey('not armor at all'), 'not armor at all');
+    assert.equal(repairArmor(keyArmored), keyArmored);
+    assert.equal(repairArmor('not armor at all'), 'not armor at all');
   });
 });
 
@@ -157,12 +157,33 @@ describe('decrypt', () => {
     assert.equal(await decryptArmoredText(await encryptTo('secret words', keyArmored)), 'secret words');
   });
 
+  test('an inline message with the armor blank line eaten by transit decrypts', async () => {
+    await importPrivateKey(keyArmored, PASSPHRASE);
+    await unlockKeys(PASSPHRASE);
+    const armored = await encryptTo('mailed through a client that ate the blank line', keyArmored);
+    // Reshape into the Mailvelope-style damage: headers spliced in after BEGIN, the
+    // mandatory blank line between headers and data removed.
+    const lines = armored.split('\n');
+    const damaged = [
+      lines[0],
+      'Version: Mailvelope v6.3.0',
+      'Comment: https://mailvelope.com',
+      ...lines.slice(1).filter(l => l !== ''),
+    ].join('\n');
+    assert.equal(await decryptArmoredText(damaged), 'mailed through a client that ate the blank line');
+  });
+
   test('the PGP/MIME payload decrypts armored or binary', async () => {
     await importPrivateKey(keyArmored, PASSPHRASE);
     await unlockKeys(PASSPHRASE);
     const armored = await encryptTo('mime payload', keyArmored);
     const armoredBytes = new TextEncoder().encode(armored);
     assert.equal(new TextDecoder().decode(await decryptBytes(armoredBytes)), 'mime payload');
+    // The same payload with the armor blank line eaten in transit also decrypts.
+    const damagedLines = armored.split('\n');
+    const firstBlank = damagedLines.findIndex((l, i) => i > 0 && l === '');
+    const damaged = new TextEncoder().encode(damagedLines.filter((l, i) => i !== firstBlank).join('\n'));
+    assert.equal(new TextDecoder().decode(await decryptBytes(damaged)), 'mime payload');
     const binary = await openpgp.encrypt({
       message: await openpgp.createMessage({ text: 'mime payload' }),
       encryptionKeys: await openpgp.readKey({ armoredKey: keyArmored }).then(k => k.toPublic()),
@@ -228,5 +249,39 @@ describe('describePublicKey', () => {
 
   test('rejects something that is not a key', async () => {
     await assert.rejects(() => describePublicKey('not a key'), /Not a readable OpenPGP key/);
+  });
+});
+
+describe('key transfer (export/import all)', () => {
+  test('export then import on a fresh storage restores keys and contacts', async () => {
+    const { importPrivateKey: ipk, unlockKeys: uk, listPrivateKeys: lpk } = await import('./pgp.js');
+    const { saveContactKey: sc, listContactKeys: lc } = await import('./pgpKeys.js');
+    const { exportAllKeys, importAllKeys } = await import('./pgp.js');
+    const { describePublicKey: dpk } = await import('./pgp.js');
+
+    const meta = await ipk(keyArmored, PASSPHRASE);
+    await sc('friend@example.com', recipientArmored, (await dpk(recipientArmored)).fingerprint);
+    const bundle = await exportAllKeys();
+    const parsed = JSON.parse(bundle);
+    assert.equal(parsed.format, 'mailflow-pgp-keys');
+    assert.equal(parsed.privateKeys.length, 1);
+    assert.equal(parsed.contacts.length, 1);
+
+    // The other device: fresh storage, same passphrase knowledge.
+    setPgpKeysBackendForTest(memoryBackend());
+    const result = await importAllKeys(bundle);
+    assert.deepEqual(result, { keys: 1, contacts: 1 });
+    const restored = await lpk();
+    assert.equal(restored.length, 1);
+    assert.equal(restored[0].fingerprint, meta.fingerprint);
+    await uk(PASSPHRASE);
+    assert.equal(await decryptArmoredText(await encryptTo('across devices', keyArmored)), 'across devices');
+    assert.equal((await lc()).length, 1);
+  });
+
+  test('a file that is not a MailFlow export is refused', async () => {
+    const { importAllKeys } = await import('./pgp.js');
+    await assert.rejects(() => importAllKeys('{"nope": true}'), /Not a MailFlow key export/);
+    await assert.rejects(() => importAllKeys('not json at all'), /Not a MailFlow key export/);
   });
 });

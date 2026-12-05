@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePgpState } from '../hooks/usePgpState.js';
 import {
   importPrivateKey, removeKey, unlockKeys, lock, listPrivateKeys, ownPublicKeysArmored, describePublicKey,
+  exportAllKeys, importAllKeys,
 } from '../utils/pgp.js';
 import {
   saveContactKey, deleteContactKey, listContactKeys,
@@ -36,6 +37,8 @@ export default function PgpSettings() {
   const [contacts, setContacts] = useState([]);
   const [contactEmail, setContactEmail] = useState('');
   const [contactArmored, setContactArmored] = useState('');
+  const [notice, setNotice] = useState('');
+  const transferFileRef = useRef(null);
 
   const refreshKeys = () => listPrivateKeys().then(setKeys);
   useEffect(() => { refreshKeys(); listContactKeys().then(setContacts); }, []);
@@ -102,6 +105,32 @@ export default function PgpSettings() {
     await deleteContactKey(email);
     setContacts(await listContactKeys());
   });
+
+  const handleExportAll = () => run(async () => {
+    const text = await exportAllKeys();
+    const blob = new Blob([text], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'mailflow-pgp-keys.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  });
+
+  const handleImportFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setNotice('');
+    await run(async () => {
+      const { keys: importedKeys, contacts: importedContacts } = await importAllKeys(await file.text());
+      await refreshKeys();
+      setContacts(await listContactKeys());
+      setNotice(t('admin.pgp.importDone', { keys: importedKeys, contacts: importedContacts }));
+    });
+  };
 
   const inputStyle = {
     padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)',
@@ -212,6 +241,29 @@ export default function PgpSettings() {
         )}
       </Row>
 
+      <Row title={t('admin.pgp.transferTitle')} help={t('admin.pgp.transferHelp')}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            type="button"
+            onClick={handleExportAll}
+            disabled={busy || (!keys.length && !contacts.length)}
+            style={{ ...buttonStyle, opacity: (!keys.length && !contacts.length) ? 0.5 : busy ? 0.6 : 1 }}
+          >
+            {t('admin.pgp.exportAll')}
+          </button>
+          <button type="button" onClick={() => transferFileRef.current?.click()} disabled={busy} style={buttonStyle}>
+            {t('admin.pgp.importAll')}
+          </button>
+          <input
+            ref={transferFileRef}
+            type="file"
+            accept="application/json,.json"
+            style={{ display: 'none' }}
+            onChange={handleImportFile}
+          />
+        </div>
+        {notice && <div style={{ fontSize: 12.5, color: 'var(--green, #2fb344)', marginTop: 8 }}>{notice}</div>}
+      </Row>
       <Row title={t('admin.pgp.contactsTitle')} help={t('admin.pgp.contactsHelp')}>
         {contacts.length === 0 && (
           <div style={{ fontSize: 12.5, color: 'var(--text-tertiary)' }}>{t('admin.pgp.noContacts')}</div>

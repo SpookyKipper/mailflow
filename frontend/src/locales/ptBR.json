@@ -2159,7 +2159,12 @@
       "contactEmail": "Endereço de e-mail",
       "contactEmailInvalid": "Informe um endereço de e-mail válido.",
       "addContact": "Adicionar chave",
-      "removeContact": "Remover"
+      "removeContact": "Remover",
+      "transferTitle": "Transferência entre dispositivos",
+      "transferHelp": "Exporte todas as chaves para um arquivo e importe-o em outro dispositivo — nada precisa ser digitado de novo. As chaves privadas continuam protegidas por suas frases secretas; após importar, desbloqueie-as aqui como de costume.",
+      "exportAll": "Exportar todas as chaves",
+      "importAll": "Importar chaves de um arquivo",
+      "importDone": "{{keys}} chaves e {{contacts}} chaves de contatos importadas."
     }
   },
   "blockList": {

@@ -2363,7 +2363,12 @@
       "contactEmail": "E-mailová adresa",
       "contactEmailInvalid": "Zadejte platnou e-mailovou adresu.",
       "addContact": "Přidat klíč",
-      "removeContact": "Odebrat"
+      "removeContact": "Odebrat",
+      "transferTitle": "Přenos mezi zařízeními",
+      "transferHelp": "Exportujte všechny klíče do souboru a importujte jej na jiném zařízení — nic není třeba zadávat znovu. Soukromé klíče zůstávají chráněny svými heslovými frázemi; po importu je zde odemkněte jako obvykle.",
+      "exportAll": "Exportovat všechny klíče",
+      "importAll": "Importovat klíče ze souboru",
+      "importDone": "Importováno {{keys}} klíčů a {{contacts}} klíčů kontaktů."
     }
   },
   "diagnostics": {
