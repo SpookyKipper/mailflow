@@ -60,11 +60,14 @@ export function useSwipeBack({ enabled, rootRef, navKey, onBack, slideSelector =
     return doc.querySelector(slideSelector) || from;
   };
 
+  // Puts the pane back in place when what is open changes. The slide element is NOT reset
+  // here: with a slideSelector it is React-managed (MailApp renders its transform and
+  // transition as props), and clearing its transition here — which runs on every navKey
+  // change, i.e. on every open — left the next transform change with no transition, so the
+  // list snapped instead of sliding. The gesture paths below end at values React already
+  // renders, so nothing of theirs is left to clean.
   useLayoutEffect(() => {
-    if (enabled) {
-      resetStyles(rootRef.current);
-      resetStyles(slideFor(rootRef.current));
-    }
+    if (enabled) resetStyles(rootRef.current);
   }, [enabled, navKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -106,7 +109,9 @@ export function useSwipeBack({ enabled, rootRef, navKey, onBack, slideSelector =
     const springBack = () => {
       slide.style.transition = 'transform 0.22s ease';
       slide.style.transform = slideSelector ? 'translateX(-100%)' : 'translateX(0)';
-      later(() => resetStyles(slide), 240);
+      // With a slideSelector these values are exactly what React renders for an open
+      // message; clearing them would drop the list back to center under an open message.
+      if (!slideSelector) later(() => resetStyles(slide), 240);
     };
     const onEnd = (e) => {
       const gesture = g;
@@ -118,7 +123,10 @@ export function useSwipeBack({ enabled, rootRef, navKey, onBack, slideSelector =
       if (gesture.dx <= BACK_COMMIT) { springBack(); return; }
       slide.style.transition = 'transform 0.22s ease';
       slide.style.transform = slideSelector ? 'translateX(0)' : `translateX(${window.innerWidth}px)`;
-      later(() => { latest.current.onBack(); later(() => resetStyles(slide), 400); }, 220);
+      // With a slideSelector the close re-render takes the slide element back (React writes
+      // transform none over translateX(0)); clearing its transition would snap the next open.
+      if (slideSelector) later(() => latest.current.onBack(), 220);
+      else later(() => { latest.current.onBack(); later(() => resetStyles(slide), 400); }, 220);
     };
     const cancel = () => {
       const gesture = g;
@@ -138,7 +146,7 @@ export function useSwipeBack({ enabled, rootRef, navKey, onBack, slideSelector =
       for (const id of pending) clearTimeout(id);
       pending.clear();
       resetStyles(root);
-      resetStyles(slide);
+      if (!slideSelector) resetStyles(slide);
     };
   }, [enabled, root, slideSelector]); // eslint-disable-line react-hooks/exhaustive-deps
 }
