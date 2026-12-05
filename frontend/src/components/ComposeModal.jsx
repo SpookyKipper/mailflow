@@ -8,6 +8,7 @@ import { sanitizeEmailForApp } from '../utils/appEmailHtml.js';
 import { useStore } from '../store/index.js';
 import { api } from '../utils/api.js';
 import { useMobile } from '../hooks/useMobile.js';
+import { useExitClose } from '../hooks/useExitClose.js';
 import { useUiScale, descale } from '../hooks/useUiScale.js';
 import { descaleCss } from '../utils/uiScaleCss.js';
 import { useEditor, EditorContent, useEditorState, NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react';
@@ -597,6 +598,25 @@ export default function ComposeModal() {
     window.addEventListener('resize', clamp);
     return () => window.removeEventListener('resize', clamp);
   }, []);
+
+  // Closing runs the entrance in reverse — the sheet slides back down on a phone, the
+  // window fades and dips away on a desktop — and only then really closes. Every way out
+  // of the composer goes through it.
+  const { closing, requestClose, handleAnimationEnd } = useExitClose({
+    onClose: () => {
+      const active = useStore.getState();
+      if (active.user?.id !== composeOwner) return;
+      if (active.composing && active.composeSession === composeSession) closeCompose();
+    },
+    animationName: isMobile ? 'sheet-exit' : 'compose-exit',
+    elementRef: isMobile ? composePanelRef : composeWindowRef,
+  });
+
+  // The Android back button's way into the animated close, while this composer is up.
+  useEffect(() => {
+    window.__mailflowComposeClose = requestClose;
+    return () => { delete window.__mailflowComposeClose; };
+  }, [requestClose]);
 
   // On mobile, prevent iOS from auto-zooming when inputs are focused.
   // All inputs already use 16px font-size but iOS can still scale on focus
@@ -1404,7 +1424,7 @@ export default function ComposeModal() {
   const closeIfStillOpen = () => {
     const active = useStore.getState();
     if (active.user?.id !== composeOwner) return false;
-    if (active.composing && active.composeSession === composeSession) closeCompose();
+    if (active.composing && active.composeSession === composeSession) requestClose();
     return true;
   };
 
@@ -1849,7 +1869,7 @@ export default function ComposeModal() {
     }
     if (closeAfter) {
       const active = useStore.getState();
-      if (active.composing && active.composeSession === composeSession) closeCompose();
+      if (active.composing && active.composeSession === composeSession) requestClose();
     }
     else if (!silent) addNotification({ title: t('compose.draftSaved'), body: subject || t('common.noSubject') });
     return true;
@@ -1977,7 +1997,7 @@ export default function ComposeModal() {
     const hold = holdRef.current;
     // A second click while the release is out is not a lost hold.
     if (sending || sendingRef.current) return;
-    if (!hold?.isHeld()) { closeCompose(); return; }
+    if (!hold?.isHeld()) { requestClose(); return; }
     sendingRef.current = true;
     setSending(true);
     try {
@@ -2016,7 +2036,7 @@ export default function ComposeModal() {
   // save the edits just discarded.
   const closeScheduled = ({ discarded = false } = {}) => {
     if (dueWhileHeldRef.current()) setScheduleQuestion({ kind: 'due', discarded });
-    else closeCompose();
+    else requestClose();
   };
 
   const handleClose = () => {
@@ -2033,7 +2053,7 @@ export default function ComposeModal() {
       // Opened from the drafts list with no modifications — ask to discard or keep.
       setShowCloseDialog(true);
     } else {
-      closeCompose();
+      requestClose();
     }
   };
 
@@ -2065,7 +2085,7 @@ export default function ComposeModal() {
   // The Discard button: nothing typed and nothing saved closes straight away; otherwise confirm.
   const hasSavedDraft = () => draftPointerRef.current.uid != null;
   const requestDiscard = (sheet) => {
-    if (!isDirty() && !switchBlockRef.current() && !hasSavedDraft()) { closeCompose(); return; }
+    if (!isDirty() && !switchBlockRef.current() && !hasSavedDraft()) { requestClose(); return; }
     setCloseDialogMode('discard');
     if (sheet) setShowDiscardSheet(true); else setShowCloseDialog(true);
   };
@@ -2331,7 +2351,7 @@ export default function ComposeModal() {
           onCancel={closeQuestion}
           actions={[
             { label: t('compose.scheduleSend.edit.takeOver'), kind: 'primary', onClick: () => { closeQuestion(); takeOver(); } },
-            { label: t('compose.scheduleSend.edit.close'), kind: 'plain', onClick: () => { closeQuestion(); closeCompose(); } },
+            { label: t('compose.scheduleSend.edit.close'), kind: 'plain', onClick: () => { closeQuestion(); requestClose(); } },
           ]}
         />
       )}
@@ -2403,11 +2423,12 @@ export default function ComposeModal() {
       <div style={{
         position: 'fixed', inset: 0, zIndex: 1999,
         background: 'rgba(0,0,0,0.25)',
-        animation: 'backdrop-enter var(--motion-fast) var(--ease-standard) both',
+        animation: closing ? 'backdrop-exit var(--motion-fast) var(--ease-standard) both' : 'backdrop-enter var(--motion-fast) var(--ease-standard) both',
       }} />
       <div
         ref={composePanelRef}
         onKeyDown={handleKeyDown}
+        onAnimationEnd={handleAnimationEnd}
         {...dropHandlers}
         style={{
           position: 'fixed', top: 0, left: 0, right: 0,
@@ -2416,7 +2437,7 @@ export default function ComposeModal() {
           background: 'var(--bg-secondary)',
           zIndex: 2000,
           display: 'flex', flexDirection: 'column',
-          animation: 'sheet-enter var(--motion-normal) var(--ease-emphasized) both',
+          animation: closing ? 'sheet-exit var(--motion-normal) var(--ease-emphasized) both' : 'sheet-enter var(--motion-normal) var(--ease-emphasized) both',
         }}
       >
         <input ref={fileInputRef} type="file" multiple onChange={handleFileSelect} style={{ display: 'none' }} />
@@ -2434,7 +2455,7 @@ export default function ComposeModal() {
                 setCloseDialogMode('close');
                 setShowDiscardSheet(true);
               } else {
-                closeCompose();
+                requestClose();
               }
             }}
             style={{
@@ -3082,12 +3103,14 @@ export default function ComposeModal() {
       ref={composeWindowRef}
       className="compose-window"
       onKeyDown={handleKeyDown}
+      onAnimationEnd={handleAnimationEnd}
       {...dropHandlers}
       style={maximized ? {
         position: 'fixed', top: 28, left: 28, right: 28, bottom: 28,
         background: 'var(--bg-secondary)', border: '1px solid var(--border)',
         borderRadius: 12, boxShadow: 'var(--shadow-modal)',
         zIndex: 1000, display: 'flex', flexDirection: 'column',
+        animation: closing ? 'compose-exit var(--motion-normal) var(--ease-emphasized) both' : 'none',
       } : pos ? {
         position: 'fixed', top: pos.y, left: pos.x,
         width: customSize?.width || 540,
@@ -3096,6 +3119,7 @@ export default function ComposeModal() {
         background: 'var(--bg-secondary)', border: '1px solid var(--border)',
         borderRadius: 10, boxShadow: 'var(--shadow-modal)',
         zIndex: 1000, display: 'flex', flexDirection: 'column',
+        animation: closing ? 'compose-exit var(--motion-normal) var(--ease-emphasized) both' : 'none',
       } : {
         position: 'fixed', bottom: 0, right: 24,
         width: customSize?.width || 540, maxWidth: 'calc(100vw - 48px)',
@@ -3104,7 +3128,7 @@ export default function ComposeModal() {
         borderRadius: 10,
         boxShadow: 'var(--shadow-modal)',
         zIndex: 1000, display: 'flex', flexDirection: 'column',
-        animation: 'compose-enter var(--motion-normal) var(--ease-emphasized) backwards',
+        animation: closing ? 'compose-exit var(--motion-normal) var(--ease-emphasized) both' : 'compose-enter var(--motion-normal) var(--ease-emphasized) backwards',
       }}
     >
       <input ref={fileInputRef} type="file" multiple onChange={handleFileSelect} style={{ display: 'none' }} />
