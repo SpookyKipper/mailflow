@@ -61,11 +61,23 @@ function requireKey() {
 // leaves this function. Returns the key metadata for display.
 export async function importPrivateKey(armored, passphrase) {
   const openpgp = await lib();
-  const key = await openpgp.readKey({ armoredKey: armored }).catch(() => {
+  let key = await openpgp.readKey({ armoredKey: armored }).catch(() => {
     throw new Error('Not a readable OpenPGP key');
   });
   if (key.isPrivate() !== true) throw new Error('Not a private key');
   if (!passphrase) throw new Error('A passphrase is required');
+  // Exports from Thunderbird or GnuPG arrive passphrase-protected, and encryptKey refuses
+  // an already-protected key. The passphrase entered is the key's own: decrypt first, then
+  // re-encrypt, which also normalizes keys protected only in parts.
+  if (!key.isDecrypted()) {
+    try {
+      key = await openpgp.decryptKey({ privateKey: key, passphrase });
+    } catch {
+      const err = new Error('This key is protected by its own passphrase — enter the passphrase of the key itself');
+      err.code = 'PGP_KEY_PASSPHRASE_MISMATCH';
+      throw err;
+    }
+  }
   const encrypted = await openpgp.encryptKey({ privateKey: key, passphrase });
   const emails = key.users.map(u => u.userID?.email).filter(Boolean);
   const meta = { fingerprint: key.getFingerprint().toUpperCase(), emails };
