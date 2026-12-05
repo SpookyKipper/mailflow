@@ -7,7 +7,7 @@ import { useStore } from '../store/index.js';
 export function closeOpenMessage() {
   // The list beneath starts sliding back now, not when the selection actually clears
   // (history.back() answers a popstate later) — a swipe-back's pane is already gone.
-  useStore.getState().setMessageExiting(true);
+  useStore.getState().setMessagePresented(false);
   if (typeof history !== 'undefined' && history.state?.mailflow === 'message') history.back();
   else useStore.getState().setSelectedMessage(null);
 }

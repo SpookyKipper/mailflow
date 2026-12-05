@@ -62,7 +62,7 @@ export default function MailApp() {
     setAccounts, setUnreadCounts, showAdmin,
     setShowAdmin, setAdminTab, composing, composeSession, sidebarCollapsed, layout,
     unreadCounts, selectedAccountId, openCompose, setSelectedAccount,
-    shortcuts, selectedMessageId, setSelectedMessage, messageExiting,
+    shortcuts, selectedMessageId, setSelectedMessage, messagePresented,
     mobileSidebarOpen, setMobileSidebarOpen, addNotification,
     fontSize, showAppBadge, showFaviconBadge,
     sidebarWidth, setSidebarWidth, setIsSidebarResizing,
@@ -917,7 +917,7 @@ export default function MailApp() {
               left while a message is open and comes back as the pane slides out. */}
           <div style={{
             flex: 1, display: !showContacts ? 'flex' : 'none', overflow: 'hidden', height: '100%',
-            transform: !showContacts && selectedMessageId && !messageExiting ? 'translateX(-30%)' : 'none',
+            transform: !showContacts && selectedMessageId && messagePresented ? 'translateX(-30%)' : 'none',
             transition: 'transform 0.22s ease',
           }}>
             <MessageList />

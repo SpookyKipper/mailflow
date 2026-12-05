@@ -119,18 +119,23 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
   const paneRef = useRef(null);
   // Backing out of an open message slides the pane back out to the right, the reverse of
   // its slide-in, and only then closes the message (a phone; a phone's swipe-back does its
-  // own sliding and never comes through here). The list beneath reads messageExiting and
-  // slides back in step.
-  const { closing: paneClosing, requestClose: requestExitClose, handleAnimationEnd: onPaneExitEnd } = useExitClose({
+  // own sliding and never comes through here). The list beneath leans on messagePresented
+  // and slides back the moment an exit starts.
+  const { closing: paneClosing, requestClose: requestPaneClose, handleAnimationEnd: onPaneExitEnd } = useExitClose({
     onClose: closeOpenMessage,
     animationName: 'mobileSlideOut',
     elementRef: paneRef,
     enabled: isMobile,
   });
-  const requestPaneClose = useCallback(() => {
-    useStore.getState().setMessageExiting(true);
-    requestExitClose();
-  }, [requestExitClose]);
+  // The list leans away only from the frame the pane actually presents. Raised before paint,
+  // so the lean and the slide-in begin together, not a render apart.
+  useLayoutEffect(() => {
+    if (isMobile && selectedMessageId) useStore.getState().setMessagePresented(true);
+  }, [isMobile, selectedMessageId]);
+  // An exit starts: the list comes back while the pane slides out.
+  useLayoutEffect(() => {
+    if (paneClosing) useStore.getState().setMessagePresented(false);
+  }, [paneClosing]);
   const autoMarkReadTimerRef = useRef(null);
   useEffect(() => () => {
     cancelScheduledMarkRead(autoMarkReadTimerRef.current);

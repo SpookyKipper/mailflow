@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../utils/api.js';
 import { useMobile } from '../hooks/useMobile.js';
@@ -185,19 +185,27 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
   // single message (the SwipePager around the stack below).
   const paneRef = useRef(null);
   useSwipeBack({ enabled: isMobile, rootRef: paneRef, navKey: threadId, onBack: closeOpenMessage });
-  // Opened like the message pane (sliding in from the right), and backing out slides the
-  // pane back out to the right before the conversation closes (a phone; a swipe-back slides
-  // itself). The list beneath reads messageExiting and slides back in step.
-  const { closing: paneClosing, requestClose: requestExitClose, handleAnimationEnd: onPaneExitEnd } = useExitClose({
+  // Opened like the message pane: nothing shows until the thread has loaded, then the pane
+  // slides in from the right WITH its content while the list (reading messagePresented)
+  // leans away — one motion, no blank pane, no skeleton flashing through the slide. Backing
+  // out slides the pane back out to the right before the conversation closes (a phone; a
+  // swipe-back slides itself).
+  const ready = messages.length > 0 || Boolean(error);
+  const { closing: paneClosing, requestClose: requestPaneClose, handleAnimationEnd: onPaneExitEnd } = useExitClose({
     onClose: closeOpenMessage,
     animationName: 'mobileSlideOut',
     elementRef: paneRef,
     enabled: isMobile,
   });
-  const requestPaneClose = useCallback(() => {
-    useStore.getState().setMessageExiting(true);
-    requestExitClose();
-  }, [requestExitClose]);
+  // The list leans away only from the frame the pane actually presents. Raised before paint,
+  // so the lean and the slide-in begin together, not a render apart.
+  useLayoutEffect(() => {
+    if (ready && isMobile && !paneClosing) useStore.getState().setMessagePresented(true);
+  }, [ready, isMobile, paneClosing]);
+  // An exit starts: the list comes back while the pane slides out.
+  useLayoutEffect(() => {
+    if (paneClosing) useStore.getState().setMessagePresented(false);
+  }, [paneClosing]);
 
   // The system back button takes the same animated way out as the Back bar's button.
   useEffect(() => {
@@ -300,7 +308,10 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
   // as the stack below: a bare div would collapse to the width of its own text.
   const fill = {
     flex: 1, minWidth: 0, height: '100%', background: 'var(--bg-primary)',
-    animation: paneClosing ? 'mobileSlideOut 0.22s ease forwards' : (isMobile ? 'mobileSlideIn 0.22s ease' : 'none'),
+    animation: paneClosing ? 'mobileSlideOut 0.22s ease forwards' : (isMobile && ready ? 'mobileSlideIn 0.22s ease' : 'none'),
+    // Held invisible until the thread has loaded: the slide-in then presents real content,
+    // not a skeleton that swaps mid-motion.
+    visibility: ready || paneClosing ? 'visible' : 'hidden',
   };
 
   // On a phone this pane replaces the message pane, and with it the only header the
