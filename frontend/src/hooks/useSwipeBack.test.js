@@ -2,7 +2,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { swipeAxis, startsBackSwipe, DECIDE, EDGE } from './useSwipeBack.js';
+import { swipeAxis, startsBackSwipe, DECIDE, EDGE, useSwipeBack } from './useSwipeBack.js';
 
 describe('swipeAxis', () => {
   test('undecided until the finger has moved', () => {
@@ -31,5 +31,39 @@ describe('startsBackSwipe', () => {
   });
   test('never from a field', () => {
     assert.equal(startsBackSwipe($('field'), 2), false);
+  });
+});
+
+const dom = new JSDOM('<div id="root"></div>', { url: 'https://mail.example.invalid' });
+Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+
+const React = (await import('react')).default;
+const { createRoot } = await import('react-dom/client');
+
+// The slide element's transform and transition are React props (MailApp's list wrapper):
+// the hook must never clear them, or the next transform change paints with no transition
+// and every open/close snaps instead of sliding.
+function Probe({ navKey }) {
+  const ref = React.useRef(null);
+  useSwipeBack({ enabled: true, rootRef: ref, navKey, onBack: () => {}, slideSelector: '[data-slide]' });
+  return React.createElement('div', { ref },
+    React.createElement('div', {
+      'data-slide': '',
+      style: { transition: 'transform 0.22s ease', transform: 'translateX(-100%)' },
+    }));
+}
+
+describe('useSwipeBack with a slideSelector', () => {
+  test('opening another message never wipes the slide element\'s styles', async () => {
+    const container = document.getElementById('root');
+    const root = createRoot(container);
+    await React.act(async () => { root.render(React.createElement(Probe, { navKey: 'a' })); });
+    const slide = container.querySelector('[data-slide]');
+    assert.equal(slide.style.transition, 'transform 0.22s ease');
+    assert.equal(slide.style.transform, 'translateX(-100%)');
+    await React.act(async () => { root.render(React.createElement(Probe, { navKey: 'b' })); });
+    assert.equal(slide.style.transition, 'transform 0.22s ease', 'transition survives a navKey change');
+    assert.equal(slide.style.transform, 'translateX(-100%)', 'transform survives a navKey change');
+    await React.act(async () => root.unmount());
   });
 });
