@@ -486,11 +486,12 @@ export const useStore = create((set, get) => ({
   // Selected message
   selectedMessageId: null,
   lastViewedMessageId: null,
-  setSelectedMessage: (id) => set(id ? { selectedMessageId: id, lastViewedMessageId: id } : { selectedMessageId: null, messageExiting: false }),
-  // Transient: the open message's pane is playing its slide-out, so the list beneath may
-  // start sliding back in step with it (a phone). Cleared with the selection itself.
-  messageExiting: false,
-  setMessageExiting: (v) => set({ messageExiting: v }),
+  setSelectedMessage: (id) => set(id ? { selectedMessageId: id, lastViewedMessageId: id } : { selectedMessageId: null, messagePresented: false }),
+  // Transient (a phone): the open pane is presenting over the list — the list leans left
+  // while true, and slides back the moment it clears, in step with the pane's motion. The
+  // panes raise it when they actually present content, and drop it the moment an exit starts.
+  messagePresented: false,
+  setMessagePresented: (v) => set({ messagePresented: v }),
 
   // Server snapshots are retained separately from a bounded optimistic window.
   serverUnreadCounts: { total: 0, byAccount: {}, snapshots: {} },
