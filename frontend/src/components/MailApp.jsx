@@ -62,7 +62,7 @@ export default function MailApp() {
     setAccounts, setUnreadCounts, showAdmin,
     setShowAdmin, setAdminTab, composing, composeSession, sidebarCollapsed, layout,
     unreadCounts, selectedAccountId, openCompose, setSelectedAccount,
-    shortcuts, selectedMessageId, setSelectedMessage,
+    shortcuts, selectedMessageId, setSelectedMessage, messageExiting,
     mobileSidebarOpen, setMobileSidebarOpen, addNotification,
     fontSize, showAppBadge, showFaviconBadge,
     sidebarWidth, setSidebarWidth, setIsSidebarResizing,
@@ -913,8 +913,13 @@ export default function MailApp() {
             {contactsOpened && <Suspense fallback={lazyFallback}><ContactsPage /></Suspense>}
           </div>
           {/* Kept visible under the reading pane, so backing out of a message reveals it
-              mid-slide instead of blank (the pane is an overlay above it). */}
-          <div style={{ flex: 1, display: !showContacts ? 'flex' : 'none', overflow: 'hidden', height: '100%' }}>
+              mid-slide instead of blank (the pane is an overlay above it). The list leans
+              left while a message is open and comes back as the pane slides out. */}
+          <div style={{
+            flex: 1, display: !showContacts ? 'flex' : 'none', overflow: 'hidden', height: '100%',
+            transform: !showContacts && selectedMessageId && !messageExiting ? 'translateX(-30%)' : 'none',
+            transition: 'transform 0.22s ease',
+          }}>
             <MessageList />
           </div>
           <div style={{
