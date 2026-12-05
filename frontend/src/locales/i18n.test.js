@@ -115,6 +115,8 @@ const dir = dirname(fileURLToPath(import.meta.url));
 // Two locales sharing a value is only allowed if both appear in the same group.
 // Any unlisted pair will still fail.
 const SAME_VALUE_ALLOWED = {
+  // An interpolation template: the placeholders are the value, identical everywhere.
+  'admin.pgp.keyInfo': 'any',
   // Spanish and Portuguese share the word.
   'admin.ai.headerValue': [['es', 'ptBR']],
   'admin.ai.headerValueFor': [['es', 'ptBR']],
@@ -751,6 +753,10 @@ const HARDCODED_OK = new Set([
   'from:amazon invoice',
   // Beta badge label — universally understood technical term, same in all languages
   'BETA',
+  // OpenPGP armor headers shown as placeholders of key-input fields — the literal
+  // armor format, not UI text
+  '-----BEGIN PGP PRIVATE KEY BLOCK-----',
+  '-----BEGIN PGP PUBLIC KEY BLOCK-----',
 ]);
 
 // Matches: someAttr="string value" (not someAttr={...})

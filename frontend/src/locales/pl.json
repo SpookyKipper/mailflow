@@ -285,7 +285,13 @@
       "undoFailedOpen": "Nie udało się cofnąć. Otwórz ją w Zaplanowanych."
     },
     "selectAccount": "Wybierz konto do wysyłki",
-    "smtpAuthDisabled": "Microsoft wyłączył wysyłanie z aplikacji pocztowych (SMTP) dla tego konta. Nadal możesz wysyłać z Outlooka w przeglądarce. W przypadku konta służbowego lub szkolnego administrator może je ponownie włączyć."
+    "smtpAuthDisabled": "Microsoft wyłączył wysyłanie z aplikacji pocztowych (SMTP) dla tego konta. Nadal możesz wysyłać z Outlooka w przeglądarce. W przypadku konta służbowego lub szkolnego administrator może je ponownie włączyć.",
+    "encrypt": {
+      "title": "Zaszyfruj wiadomość (OpenPGP)",
+      "needUnlock": "Najpierw odblokuj klucz PGP (Ustawienia → Bezpieczeństwo i prywatność → Szyfrowanie).",
+      "missingKeys": "Brak zaimportowanego klucza publicznego dla: {{addresses}}",
+      "noAttachments": "Załączników nie można jeszcze wysyłać zaszyfrowane. Usuń je lub wyłącz szyfrowanie."
+    }
   },
   "message": {
     "find": {
@@ -430,6 +436,19 @@
       "title": "Odłożone do {{when}}",
       "failTitle": "Nie udało się zmienić czasu powrotu",
       "failBody": "Pozostaje poprzedni czas. Spróbuj ponownie."
+    },
+    "pgp": {
+      "title": "Zaszyfrowana wiadomość",
+      "noKey": "Ta wiadomość jest zaszyfrowana. Aby ją przeczytać, zaimportuj swój klucz prywatny PGP.",
+      "openSettings": "Otwórz ustawienia",
+      "passphrase": "Hasło klucza",
+      "decrypt": "Odszyfruj",
+      "decrypting": "Odszyfrowywanie…",
+      "wrongPassphrase": "Błędne hasło.",
+      "failed": "Odszyfrowywanie nie powiodło się.",
+      "lockedFirst": "Odblokuj klucz w ustawieniach, aby odszyfrować tę wiadomość.",
+      "attachmentsTitle": "Odszyfrowane załączniki",
+      "download": "Pobierz"
     }
   },
   "messageList": {
@@ -1114,7 +1133,8 @@
       "behavior": "Zachowanie",
       "plugins": "Wtyczki",
       "backup": "Kopia zapasowa",
-      "mailSignIn": "Dostawcy poczty"
+      "mailSignIn": "Dostawcy poczty",
+      "encryption": "Szyfrowanie"
     },
     "rules": {
       "title": "Reguły skrzynki odbiorczej",
@@ -2137,6 +2157,33 @@
       "empty": "Brak wtyczek w tej wersji.",
       "error": "Nie udało się zaktualizować wtyczki. Spróbuj ponownie.",
       "configureIn": "Skonfiguruj opcje w {{location}}"
+    },
+    "pgp": {
+      "title": "Szyfrowanie PGP",
+      "intro": "Szyfrowanie end-to-end z OpenPGP. Twój klucz prywatny jest przechowywany zaszyfrowany pod Twoim hasłem, tylko w tej przeglądarce.",
+      "yourKey": "Twój klucz",
+      "yourKeyHelp": "Zaimportuj klucz prywatny raz na urządzenie. Poczta zaszyfrowana do Ciebie jest odszyfrowywana przy otwarciu; wysyłanie szyfruje też do Ciebie, więc kopie w Wysłanych pozostają czytelne.",
+      "unlocked": "Odblokowany",
+      "locked": "Zablokowany",
+      "keyInfo": "{{emails}} · {{fingerprint}}",
+      "exportPublic": "Eksportuj klucz publiczny",
+      "lock": "Zablokuj",
+      "replaceKey": "Zamień klucz prywatny (.asc)",
+      "armoredLabel": "Klucz prywatny w formacie armor (.asc)",
+      "passphraseLabel": "Hasło klucza",
+      "passphraseHint": "Hasło szyfruje klucz na tym urządzeniu. Nigdy nie jest wysyłane na serwer. Brak możliwości odzyskania: zachowaj kopię zapasową klucza.",
+      "import": "Importuj klucz",
+      "unlockTitle": "Odblokuj klucz",
+      "unlock": "Odblokuj",
+      "remove": "Usuń klucz",
+      "removeConfirm": "Na pewno usunąć?",
+      "contactsTitle": "Klucze publiczne kontaktów",
+      "contactsHelp": "Zaimportuj klucz publiczny każdej osoby, do której chcesz wysyłać szyfrowaną pocztę.",
+      "noContacts": "Brak zaimportowanych kluczy kontaktów.",
+      "contactEmail": "Adres e-mail",
+      "contactEmailInvalid": "Podaj prawidłowy adres e-mail.",
+      "addContact": "Dodaj klucz",
+      "removeContact": "Usuń"
     }
   },
   "blockList": {

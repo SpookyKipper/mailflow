@@ -285,7 +285,13 @@
       "undoFailedOpen": "撤销失败。请在“定时”中打开。"
     },
     "selectAccount": "请选择用于发送的账户",
-    "smtpAuthDisabled": "Microsoft 已为此账户关闭从邮件应用（SMTP）发送。你仍可以在网页版 Outlook 中发送。如果是工作或学校账户，管理员可以重新开启。"
+    "smtpAuthDisabled": "Microsoft 已为此账户关闭从邮件应用（SMTP）发送。你仍可以在网页版 Outlook 中发送。如果是工作或学校账户，管理员可以重新开启。",
+    "encrypt": {
+      "title": "加密邮件 (OpenPGP)",
+      "needUnlock": "请先解锁 PGP 密钥（设置 → 安全与隐私 → 加密）。",
+      "missingKeys": "尚未导入以下地址的公钥：{{addresses}}",
+      "noAttachments": "附件暂不支持加密发送。请移除附件或关闭加密。"
+    }
   },
   "message": {
     "find": {
@@ -428,6 +434,19 @@
       "title": "暂停至 {{when}}",
       "failTitle": "无法更改提醒时间",
       "failBody": "保留原来的时间。请重试。"
+    },
+    "pgp": {
+      "title": "加密邮件",
+      "noKey": "这封邮件已加密。导入你的 PGP 私钥即可阅读。",
+      "openSettings": "打开设置",
+      "passphrase": "密钥口令",
+      "decrypt": "解密",
+      "decrypting": "解密中…",
+      "wrongPassphrase": "口令错误。",
+      "failed": "解密失败。",
+      "lockedFirst": "请先在设置中解锁密钥，才能解密这封邮件。",
+      "attachmentsTitle": "解密后的附件",
+      "download": "下载"
     }
   },
   "messageList": {
@@ -1098,7 +1117,8 @@
       "behavior": "行为",
       "plugins": "插件",
       "backup": "备份",
-      "mailSignIn": "邮件服务商"
+      "mailSignIn": "邮件服务商",
+      "encryption": "加密"
     },
     "rules": {
       "title": "收件箱规则",
@@ -2114,6 +2134,33 @@
       "empty": "此版本中没有可用的插件。",
       "error": "无法更新插件，请重试。",
       "configureIn": "在「{{location}}」中配置选项"
+    },
+    "pgp": {
+      "title": "PGP 加密",
+      "intro": "基于 OpenPGP 的端到端加密。你的私钥以口令加密后仅存储在此浏览器中。",
+      "yourKey": "你的密钥",
+      "yourKeyHelp": "每台设备导入一次私钥。发给你的加密邮件在打开时解密；发送时也会加密给你自己，因此已发送副本仍然可读。",
+      "unlocked": "已解锁",
+      "locked": "已锁定",
+      "keyInfo": "{{emails}} · {{fingerprint}}",
+      "exportPublic": "导出公钥",
+      "lock": "锁定",
+      "replaceKey": "替换私钥 (.asc)",
+      "armoredLabel": "ASCII 封装的私钥 (.asc)",
+      "passphraseLabel": "密钥口令",
+      "passphraseHint": "口令在本设备上加密密钥，绝不会发送到服务器。无法找回：请务必备份你的密钥。",
+      "import": "导入密钥",
+      "unlockTitle": "解锁密钥",
+      "unlock": "解锁",
+      "remove": "移除密钥",
+      "removeConfirm": "确定移除？",
+      "contactsTitle": "联系人公钥",
+      "contactsHelp": "导入你要向其发送加密邮件的每个人的公钥。",
+      "noContacts": "尚未导入联系人公钥。",
+      "contactEmail": "电子邮箱地址",
+      "contactEmailInvalid": "请输入有效的电子邮箱地址。",
+      "addContact": "添加密钥",
+      "removeContact": "移除"
     }
   },
   "blockList": {

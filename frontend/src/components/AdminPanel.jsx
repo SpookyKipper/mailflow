@@ -34,6 +34,7 @@ import { LAYOUTS, applyLayout } from '../layouts.js';
 import { NOTIFICATION_SOUNDS, playNotificationSound, playCustomSound, warmUpAudioContext } from '../utils/notificationSounds.js';
 import { usePushNotifications } from '../hooks/usePushNotifications.js';
 import SignatureEditor from './SignatureEditor.jsx';
+import PgpSettings from './PgpSettings.jsx';
 import DiagnosticsReportModal from './DiagnosticsReportModal.jsx';
 import { getEffectiveShortcuts, getGroupedActions, getShortcutConflicts, shortcutActionText, shortcutBindingFromEvent, SPECIAL_KEY_LABELS, parseModKey, modLabel } from '../utils/defaultShortcuts.js';
 import { isValidForwardAddress, labelNameErrorKey, MAX_LABEL_NAME_LENGTH } from '../utils/ruleActions.js';
@@ -5948,6 +5949,7 @@ function SecurityPrivacyTab({ initialSubTab }) {
     <SubTabs initialTab={initialSubTab} tabs={[
       { id: 'security', label: t('admin.tabs.security'), content: <SecurityTab /> },
       { id: 'privacy',  label: t('admin.tabs.privacy'),  content: <PrivacyTab /> },
+      { id: 'encryption', label: t('admin.tabs.encryption'), content: <PgpSettings /> },
     ]} />
   );
 }
@@ -9008,6 +9010,7 @@ function makeSearchIndex(t) {
     // Security
     { label: t('admin.security.totpTitle'), keywords: ['2fa', 'totp', 'authenticator', 'two factor', 'otp', 'two-factor', 'mfa', 'security code'], tab: 'security', subtab: 'security', breadcrumb: secCrumb },
     { label: t('admin.apiTokens.title'), keywords: ['api', 'token', 'api token', 'access token', 'personal access token', 'bearer', 'mcp', 'script', 'revoke'], tab: 'security', subtab: 'security', breadcrumb: secCrumb },
+    { label: t('admin.pgp.title'), keywords: ['pgp', 'openpgp', 'encryption', 'encrypt', 'key', 'keys', 'passphrase', 'sign', 'e2e'], tab: 'security', subtab: 'encryption', breadcrumb: `${tabLabel('security')} › ${t('admin.tabs.encryption')}` },
     { label: t('admin.security.ssoTitle'), keywords: ['sso', 'linked', 'identity', 'provider', 'link', 'unlink', 'oidc', 'connect identity'], tab: 'security', subtab: 'security', breadcrumb: secCrumb },
     { label: t('admin.security.loginProtectionTitle'), keywords: ['login', 'attempts', 'brute force', 'lockout', 'max attempts', 'rate limit'], tab: 'security', subtab: 'security', adminOnly: true, breadcrumb: secCrumb },
     { label: t('admin.security.mailPolicyTitle'), keywords: ['server', 'tls', 'insecure', 'private ip', 'port', 'mail server', 'ssl'], tab: 'security', subtab: 'security', adminOnly: true, breadcrumb: secCrumb },

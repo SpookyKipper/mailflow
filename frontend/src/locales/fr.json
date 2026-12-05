@@ -285,7 +285,13 @@
       "undoFailedOpen": "L'annulation a échoué. Ouvrez-le depuis Programmés."
     },
     "selectAccount": "Choisissez un compte d'envoi",
-    "smtpAuthDisabled": "Microsoft a désactivé l'envoi depuis les applications de messagerie (SMTP) pour ce compte. Vous pouvez toujours envoyer depuis Outlook sur le web. Pour un compte professionnel ou scolaire, votre administrateur peut le réactiver."
+    "smtpAuthDisabled": "Microsoft a désactivé l'envoi depuis les applications de messagerie (SMTP) pour ce compte. Vous pouvez toujours envoyer depuis Outlook sur le web. Pour un compte professionnel ou scolaire, votre administrateur peut le réactiver.",
+    "encrypt": {
+      "title": "Chiffrer le message (OpenPGP)",
+      "needUnlock": "Déverrouillez d’abord votre clé PGP (Paramètres → Sécurité et confidentialité → Chiffrement).",
+      "missingKeys": "Aucune clé publique importée pour : {{addresses}}",
+      "noAttachments": "Les pièces jointes ne peuvent pas encore être envoyées chiffrées. Retirez-les ou désactivez le chiffrement."
+    }
   },
   "message": {
     "find": {
@@ -428,6 +434,19 @@
       "title": "En attente jusqu'à {{when}}",
       "failTitle": "Impossible de modifier l'heure de retour",
       "failBody": "L'heure précédente est conservée. Réessayez."
+    },
+    "pgp": {
+      "title": "Message chiffré",
+      "noKey": "Ce message est chiffré. Importez votre clé privée PGP pour le lire.",
+      "openSettings": "Ouvrir les paramètres",
+      "passphrase": "Phrase secrète de la clé",
+      "decrypt": "Déchiffrer",
+      "decrypting": "Déchiffrement…",
+      "wrongPassphrase": "Phrase secrète erronée.",
+      "failed": "Échec du déchiffrement.",
+      "lockedFirst": "Déverrouillez votre clé dans les paramètres pour déchiffrer ce message.",
+      "attachmentsTitle": "Pièces jointes déchiffrées",
+      "download": "Télécharger"
     }
   },
   "messageList": {
@@ -1098,7 +1117,8 @@
       "behavior": "Comportement",
       "plugins": "Extensions",
       "backup": "Sauvegarde",
-      "mailSignIn": "Fournisseurs de messagerie"
+      "mailSignIn": "Fournisseurs de messagerie",
+      "encryption": "Chiffrement"
     },
     "rules": {
       "title": "Règles de boîte de réception",
@@ -2114,6 +2134,33 @@
       "empty": "Aucune extension n'est disponible dans cette version.",
       "error": "Impossible de mettre à jour l'extension. Veuillez réessayer.",
       "configureIn": "Configurer les options dans {{location}}"
+    },
+    "pgp": {
+      "title": "Chiffrement PGP",
+      "intro": "Chiffrement de bout en bout avec OpenPGP. Votre clé privée est stockée chiffrée sous votre phrase secrète, dans ce navigateur uniquement.",
+      "yourKey": "Votre clé",
+      "yourKeyHelp": "Importez votre clé privée une fois par appareil. Le courrier chiffré pour vous est déchiffré à l’ouverture ; l’envoi chiffre aussi pour vous-même, vos éléments envoyés restent lisibles.",
+      "unlocked": "Déverrouillée",
+      "locked": "Verrouillée",
+      "keyInfo": "{{emails}} · {{fingerprint}}",
+      "exportPublic": "Exporter la clé publique",
+      "lock": "Verrouiller",
+      "replaceKey": "Remplacer la clé privée (.asc)",
+      "armoredLabel": "Clé privée en blindage ASCII (.asc)",
+      "passphraseLabel": "Phrase secrète de la clé",
+      "passphraseHint": "La phrase secrète chiffre la clé sur cet appareil. Elle n’est jamais envoyée au serveur. Aucune récupération possible : gardez une sauvegarde de votre clé.",
+      "import": "Importer la clé",
+      "unlockTitle": "Déverrouiller la clé",
+      "unlock": "Déverrouiller",
+      "remove": "Supprimer la clé",
+      "removeConfirm": "Supprimer vraiment ?",
+      "contactsTitle": "Clés publiques des contacts",
+      "contactsHelp": "Importez la clé publique de chaque personne à qui vous voulez envoyer du courrier chiffré.",
+      "noContacts": "Aucune clé de contact importée.",
+      "contactEmail": "Adresse e-mail",
+      "contactEmailInvalid": "Saisissez une adresse e-mail valide.",
+      "addContact": "Ajouter la clé",
+      "removeContact": "Supprimer"
     }
   },
   "blockList": {
