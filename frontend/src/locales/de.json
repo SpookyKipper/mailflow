@@ -2145,7 +2145,6 @@
       "keyInfo": "{{emails}} · {{fingerprint}}",
       "exportPublic": "Öffentlichen Schlüssel exportieren",
       "lock": "Sperren",
-      "replaceKey": "Privaten Schlüssel ersetzen (.asc)",
       "armoredLabel": "Privater Schlüssel im ASCII-Armor-Format (.asc)",
       "passphraseLabel": "Schlüssel-Passphrase",
       "passphraseHint": "Die Passphrase verschlüsselt den Schlüssel auf diesem Gerät. Sie wird nie an den Server gesendet. Kein Wiederherstellen möglich: bewahre ein Backup deines Schlüssels auf.",

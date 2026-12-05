@@ -2145,7 +2145,6 @@
       "keyInfo": "{{emails}} · {{fingerprint}}",
       "exportPublic": "Export public key",
       "lock": "Lock",
-      "replaceKey": "Replace private key (.asc)",
       "armoredLabel": "Armored private key (.asc)",
       "passphraseLabel": "Key passphrase",
       "passphraseHint": "The passphrase encrypts the key on this device. It is never sent to the server. There is no recovery: keep a backup of your key.",
