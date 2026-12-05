@@ -38,7 +38,7 @@ const resetStyles = (el) => {
 
 // rootRef: the pane, which follows the finger and slides away. navKey: what is open, to put the
 // pane back in place when it changes (the pane can stay mounted while hidden). onBack: to the list.
-export function useSwipeBack({ enabled, rootRef, navKey, onBack, slideSelector = null }) {
+export function useSwipeBack({ enabled, rootRef, navKey, onBack }) {
   const latest = useRef({});
   latest.current = { onBack };
   const timers = useRef(new Set());
@@ -52,27 +52,12 @@ export function useSwipeBack({ enabled, rootRef, navKey, onBack, slideSelector =
     if (rootRef.current !== root) setRoot(rootRef.current);
   });
 
-  // What the gesture moves. With a slideSelector it is not the pane: the pane sits beneath the
-  // list and never moves — the swipe drags the list back in over it, from its lean.
-  const slideFor = (from) => {
-    if (!slideSelector) return from;
-    const doc = from?.ownerDocument || document;
-    return doc.querySelector(slideSelector) || from;
-  };
-
-  // Puts the pane back in place when what is open changes. The slide element is NOT reset
-  // here: with a slideSelector it is React-managed (MailApp renders its transform and
-  // transition as props), and clearing its transition here — which runs on every navKey
-  // change, i.e. on every open — left the next transform change with no transition, so the
-  // list snapped instead of sliding. The gesture paths below end at values React already
-  // renders, so nothing of theirs is left to clean.
   useLayoutEffect(() => {
     if (enabled) resetStyles(rootRef.current);
   }, [enabled, navKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!enabled || !root) return undefined;
-    const slide = slideFor(root);
     const pending = timers.current;
     const later = (fn, ms) => {
       const id = setTimeout(() => { pending.delete(id); fn(); }, ms);
@@ -101,17 +86,13 @@ export function useSwipeBack({ enabled, rootRef, navKey, onBack, slideSelector =
       if (g.axis !== 'h') return;
       e.preventDefault();
       g.dx = Math.max(0, dx);
-      slide.style.transition = 'none';
-      slide.style.transform = slideSelector
-        ? `translateX(calc(-100% + ${g.dx}px))` // the list comes back from its lean
-        : `translateX(${g.dx}px)`;
+      root.style.transition = 'none';
+      root.style.transform = `translateX(${g.dx}px)`;
     };
     const springBack = () => {
-      slide.style.transition = 'transform 0.22s ease';
-      slide.style.transform = slideSelector ? 'translateX(-100%)' : 'translateX(0)';
-      // With a slideSelector these values are exactly what React renders for an open
-      // message; clearing them would drop the list back to center under an open message.
-      if (!slideSelector) later(() => resetStyles(slide), 240);
+      root.style.transition = 'transform 0.22s ease';
+      root.style.transform = 'translateX(0)';
+      later(() => resetStyles(root), 240);
     };
     const onEnd = (e) => {
       const gesture = g;
@@ -121,12 +102,9 @@ export function useSwipeBack({ enabled, rootRef, navKey, onBack, slideSelector =
       // under the finger, and the click would open a row).
       e.preventDefault();
       if (gesture.dx <= BACK_COMMIT) { springBack(); return; }
-      slide.style.transition = 'transform 0.22s ease';
-      slide.style.transform = slideSelector ? 'translateX(0)' : `translateX(${window.innerWidth}px)`;
-      // With a slideSelector the close re-render takes the slide element back (React writes
-      // transform none over translateX(0)); clearing its transition would snap the next open.
-      if (slideSelector) later(() => latest.current.onBack(), 220);
-      else later(() => { latest.current.onBack(); later(() => resetStyles(slide), 400); }, 220);
+      root.style.transition = 'transform 0.22s ease';
+      root.style.transform = `translateX(${window.innerWidth}px)`;
+      later(() => { latest.current.onBack(); later(() => resetStyles(root), 400); }, 220);
     };
     const cancel = () => {
       const gesture = g;
@@ -146,7 +124,6 @@ export function useSwipeBack({ enabled, rootRef, navKey, onBack, slideSelector =
       for (const id of pending) clearTimeout(id);
       pending.clear();
       resetStyles(root);
-      if (!slideSelector) resetStyles(slide);
     };
-  }, [enabled, root, slideSelector]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [enabled, root]);
 }

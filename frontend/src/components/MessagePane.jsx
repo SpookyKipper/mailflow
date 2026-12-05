@@ -117,22 +117,22 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
   }, []);
 
   const paneRef = useRef(null);
-  // Backing out of an open message slides this pane out right while the list comes back —
-  // MailApp's one push in reverse — and waits that out before closing the message (a phone;
-  // a phone's swipe-back drives the same push itself and never comes through here). Both
-  // layers ride messagePresented and reverse the moment an exit starts.
+  // Backing out of an open message slides the pane back out to the right, the reverse of
+  // its slide-in, and only then closes the message (a phone; a phone's swipe-back does its
+  // own sliding and never comes through here). The list beneath leans on messagePresented
+  // and slides back the moment an exit starts.
   const { closing: paneClosing, requestClose: requestPaneClose, handleAnimationEnd: onPaneExitEnd } = useExitClose({
     onClose: closeOpenMessage,
     animationName: 'mobileSlideOut',
     elementRef: paneRef,
     enabled: isMobile,
   });
-  // The push starts only from the frame the pane actually presents. Raised before paint, so
-  // the pane's slide-in and the list's slide-away begin together, not a render apart.
+  // The list leans away only from the frame the pane actually presents. Raised before paint,
+  // so the lean and the slide-in begin together, not a render apart.
   useLayoutEffect(() => {
     if (isMobile && selectedMessageId) useStore.getState().setMessagePresented(true);
   }, [isMobile, selectedMessageId]);
-  // An exit starts: the pane slides out right as the list comes back.
+  // An exit starts: the list comes back while the pane slides out.
   useLayoutEffect(() => {
     if (paneClosing) useStore.getState().setMessagePresented(false);
   }, [paneClosing]);
@@ -608,15 +608,12 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
   }, [isMobile, selectedMessageId, requestPaneClose]);
 
   // Swiping on a phone (#229): from the left edge back to the list (hooks/useSwipeBack.js); left and
-  // right for the next and previous message is the SwipePager around the content below. The gesture
-  // slides the list back in from its slid-away position; this pane holds still under it until the
-  // close reverses the push.
+  // right for the next and previous message is the SwipePager around the content below.
   useSwipeBack({
     enabled: isMobile && !windowMode,
     rootRef: paneRef,
     navKey: selectedMessageId,
     onBack: closeOpenMessage,
-    slideSelector: '[data-message-list-slide]',
   });
 
   // Both drafts are built by the shared util, so replying from the list, from the
