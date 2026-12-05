@@ -919,7 +919,10 @@ export default function MailApp() {
               animates on its own. Opening, the pane slides in from the right while the list
               beneath leans left ~30% (parallax); the list stays mounted beneath, so backing
               out reveals it mid-slide instead of blank. The pane presents only once its
-              content is ready, via messagePresented. */}
+              content is ready, via messagePresented. The parked position is explicit layout, not
+              a transform park: the page sits at left: 100%, overflowing the container to the
+              right with its left edge exactly on the screen's right edge, laid out and painted
+              while it waits — so nothing pops or rasterizes late as the slide starts. */}
           <div style={{
             flex: 1, position: 'relative', display: !showContacts ? 'flex' : 'none',
             overflow: 'hidden', height: '100%',
@@ -932,8 +935,8 @@ export default function MailApp() {
               <MessageList />
             </div>
             <div style={{
-              position: 'absolute', inset: 0, display: 'flex', overflow: 'hidden',
-              transform: !showContacts && selectedMessageId && messagePresented ? 'none' : 'translateX(100%)',
+              position: 'absolute', top: 0, bottom: 0, left: '100%', width: '100%', overflow: 'hidden',
+              transform: !showContacts && selectedMessageId && messagePresented ? 'translateX(-100%)' : 'none',
               transition: 'transform 0.22s ease',
             }}>
               <ReadingPane />
