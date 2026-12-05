@@ -117,21 +117,22 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
   }, []);
 
   const paneRef = useRef(null);
-  // Backing out of an open message waits out the list's return before closing the message
-  // (a phone; a phone's swipe-back slides the list itself and never comes through here).
-  // The list slides on messagePresented and comes back the moment an exit starts.
+  // Backing out of an open message slides this pane out right while the list comes back —
+  // MailApp's one push in reverse — and waits that out before closing the message (a phone;
+  // a phone's swipe-back drives the same push itself and never comes through here). Both
+  // layers ride messagePresented and reverse the moment an exit starts.
   const { closing: paneClosing, requestClose: requestPaneClose, handleAnimationEnd: onPaneExitEnd } = useExitClose({
     onClose: closeOpenMessage,
     animationName: 'mobileSlideOut',
     elementRef: paneRef,
     enabled: isMobile,
   });
-  // The list slides away only from the frame the pane actually presents. Raised before paint,
-  // so the list's slide begins with the presentation, not a render apart.
+  // The push starts only from the frame the pane actually presents. Raised before paint, so
+  // the pane's slide-in and the list's slide-away begin together, not a render apart.
   useLayoutEffect(() => {
     if (isMobile && selectedMessageId) useStore.getState().setMessagePresented(true);
   }, [isMobile, selectedMessageId]);
-  // An exit starts: the list comes back over the pane, which never moves.
+  // An exit starts: the pane slides out right as the list comes back.
   useLayoutEffect(() => {
     if (paneClosing) useStore.getState().setMessagePresented(false);
   }, [paneClosing]);
@@ -608,7 +609,8 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
 
   // Swiping on a phone (#229): from the left edge back to the list (hooks/useSwipeBack.js); left and
   // right for the next and previous message is the SwipePager around the content below. The gesture
-  // slides the list back in over this pane (it sits beneath, and never moves itself).
+  // slides the list back in from its slid-away position; this pane holds still under it until the
+  // close reverses the push.
   useSwipeBack({
     enabled: isMobile && !windowMode,
     rootRef: paneRef,

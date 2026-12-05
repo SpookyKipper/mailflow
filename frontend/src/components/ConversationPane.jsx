@@ -184,7 +184,8 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
   // and left and right for the next and previous row of the list, which may be a conversation or a
   // single message (the SwipePager around the stack below).
   const paneRef = useRef(null);
-  // The gesture slides the list back in over this pane (it sits beneath, and never moves).
+  // The gesture slides the list back in from its slid-away position; this pane holds still
+  // under it until the close reverses the push.
   useSwipeBack({
     enabled: isMobile,
     rootRef: paneRef,
@@ -193,10 +194,10 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
     slideSelector: '[data-message-list-slide]',
   });
   // Opened like the message pane: nothing shows until the thread has loaded, then the pane
-  // presents WITH its content as the list (reading messagePresented) slides away — one
-  // motion, no blank pane, no skeleton flashing through the reveal. The pane itself never
-  // moves; the list does. Backing out brings the list back before the conversation closes
-  // (a phone; a swipe-back slides the list itself).
+  // presents WITH its content — it slides in from the right as the list (reading
+  // messagePresented) slides away, same frame and same speed, one push. No blank pane, no
+  // skeleton flashing through the motion. Backing out runs the push in reverse before the
+  // conversation closes (a phone; a swipe-back drives the same push itself).
   const ready = messages.length > 0 || Boolean(error);
   const { closing: paneClosing, requestClose: requestPaneClose, handleAnimationEnd: onPaneExitEnd } = useExitClose({
     onClose: closeOpenMessage,
@@ -204,12 +205,12 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
     elementRef: paneRef,
     enabled: isMobile,
   });
-  // The list slides away only from the frame the pane actually presents. Raised before paint,
-  // so the list's slide begins with the presentation, not a render apart.
+  // The push starts only from the frame the pane actually presents. Raised before paint, so
+  // the pane's slide-in and the list's slide-away begin together, not a render apart.
   useLayoutEffect(() => {
     if (ready && isMobile && !paneClosing) useStore.getState().setMessagePresented(true);
   }, [ready, isMobile, paneClosing]);
-  // An exit starts: the list comes back over the pane, which never moves.
+  // An exit starts: the pane slides out right as the list comes back.
   useLayoutEffect(() => {
     if (paneClosing) useStore.getState().setMessagePresented(false);
   }, [paneClosing]);

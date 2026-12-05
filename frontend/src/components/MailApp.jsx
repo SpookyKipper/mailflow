@@ -912,16 +912,21 @@ export default function MailApp() {
           <div style={{ flex: 1, overflow: 'hidden', height: '100%', display: showContacts ? 'flex' : 'none' }}>
             {contactsOpened && <Suspense fallback={lazyFallback}><ContactsPage /></Suspense>}
           </div>
-          {/* One message container: an open message's pane beneath, the list above it — the
-              reading pane is not a page of its own and never moves. Opening a message slides the
-              list fully away to reveal the pane (which presents only once its content is ready,
-              via messagePresented); closing slides the list back over it. The list stays mounted
-              beneath nothing: it is always the moving layer. */}
+          {/* One message container: the list above the reading pane — the reading pane is not
+              a page of its own. Opening a message slides the list away left while the pane
+              slides in from the right, in the same frame and at the same speed (one push, not
+              two animations): the pane presents only once its content is ready, via
+              messagePresented. Closing runs the same push in reverse — the pane slides out
+              right as the list comes back. */}
           <div style={{
             flex: 1, position: 'relative', display: !showContacts ? 'flex' : 'none',
             overflow: 'hidden', height: '100%',
           }}>
-            <div style={{ position: 'absolute', inset: 0, display: selectedMessageId ? 'flex' : 'none', overflow: 'hidden' }}>
+            <div style={{
+              position: 'absolute', inset: 0, display: 'flex', overflow: 'hidden',
+              transform: !showContacts && selectedMessageId && messagePresented ? 'none' : 'translateX(100%)',
+              transition: 'transform 0.22s ease',
+            }}>
               <ReadingPane />
             </div>
             <div
