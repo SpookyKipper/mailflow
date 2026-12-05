@@ -2164,7 +2164,9 @@
       "transferHelp": "Exportez toutes les clés dans un fichier et importez-le sur un autre appareil — rien à ressaisir. Les clés privées restent protégées par leurs phrases secrètes ; après l’import, déverrouillez-les ici comme d’habitude.",
       "exportAll": "Exporter toutes les clés",
       "importAll": "Importer des clés depuis un fichier",
-      "importDone": "{{keys}} clés et {{contacts}} clés de contacts importées."
+      "importDone": "{{keys}} clés et {{contacts}} clés de contacts importées.",
+      "exportPrivate": "Exporter la clé privée",
+      "exportPrivateHint": "Télécharge la clé stockée, toujours protégée par sa phrase secrète — comme un fichier .asc classique."
     }
   },
   "blockList": {
