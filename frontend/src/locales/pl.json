@@ -2168,7 +2168,6 @@
       "keyInfo": "{{emails}} · {{fingerprint}}",
       "exportPublic": "Eksportuj klucz publiczny",
       "lock": "Zablokuj",
-      "replaceKey": "Zamień klucz prywatny (.asc)",
       "armoredLabel": "Klucz prywatny w formacie armor (.asc)",
       "passphraseLabel": "Hasło klucza",
       "passphraseHint": "Hasło szyfruje klucz na tym urządzeniu. Nigdy nie jest wysyłane na serwer. Brak możliwości odzyskania: zachowaj kopię zapasową klucza.",

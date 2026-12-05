@@ -6,7 +6,7 @@ import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import * as openpgp from 'openpgp';
 import { buildPlainMessage, encryptInlineSendPayload } from './pgpSend.js';
-import { importPrivateKey, unlockStoredKey } from './pgp.js';
+import { importPrivateKey, unlockKeys } from './pgp.js';
 import { setPgpKeysBackendForTest, saveContactKey } from './pgpKeys.js';
 
 const PASSPHRASE = 'correct horse battery staple';
@@ -52,7 +52,7 @@ describe('buildPlainMessage', () => {
 describe('encryptInlineSendPayload', () => {
   test('the sent payload is an armored text body, with signature and quote folded inside', async () => {
     await importPrivateKey(keyArmored, PASSPHRASE);
-    await unlockStoredKey(PASSPHRASE);
+    await unlockKeys(PASSPHRASE);
     await saveContactKey('friend@example.com', recipientPublicKey);
     const payload = {
       body: 'Encrypted hello',
@@ -80,7 +80,7 @@ describe('encryptInlineSendPayload', () => {
 
   test('a recipient without an imported key fails with the address named', async () => {
     await importPrivateKey(keyArmored, PASSPHRASE);
-    await unlockStoredKey(PASSPHRASE);
+    await unlockKeys(PASSPHRASE);
     await assert.rejects(
       () => encryptInlineSendPayload({ body: 'x', bodyIsHtml: false, editedSignature: '', quotedBody: null }, { recipientEmails: ['nobody@example.com'] }),
       err => { assert.deepEqual(err.missing, ['nobody@example.com']); assert.equal(err.code, 'PGP_MISSING_KEYS'); return true; },

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePgpState } from '../hooks/usePgpState.js';
 import {
-  importPrivateKey, removePrivateKey, unlockStoredKey, lock, ownPublicKeyArmored, describePublicKey,
+  importPrivateKey, removeKey, unlockKeys, lock, listPrivateKeys, ownPublicKeysArmored, describePublicKey,
 } from '../utils/pgp.js';
 import {
   saveContactKey, deleteContactKey, listContactKeys,
@@ -18,24 +18,27 @@ function Row({ title, help, children }) {
   );
 }
 
-// The Encryption tab (Settings → Security & Privacy → Encryption): the user's own OpenPGP
-// key, stored passphrase-encrypted in this browser (utils/pgpKeys.js), and the public keys
-// of recipients that encrypted mail can be sent to.
+// The Encryption tab (Settings → Security & Privacy → Encryption): the user's OpenPGP
+// keys — any number of them, e.g. personal and work — stored passphrase-encrypted in this
+// browser (utils/pgpKeys.js), and the public keys of recipients that encrypted mail can
+// be sent to. One unlock prompt covers every key whose passphrase matches.
 export default function PgpSettings() {
   const { t } = useTranslation();
   const pgp = usePgpState();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [keys, setKeys] = useState([]);
   const [armoredInput, setArmoredInput] = useState('');
   const [importPassphrase, setImportPassphrase] = useState('');
   const [unlockFormOpen, setUnlockFormOpen] = useState(false);
   const [unlockPassphrase, setUnlockPassphrase] = useState('');
-  const [removeArmed, setRemoveArmed] = useState(false);
+  const [removeArmed, setRemoveArmed] = useState(null); // fingerprint of the armed key
   const [contacts, setContacts] = useState([]);
   const [contactEmail, setContactEmail] = useState('');
   const [contactArmored, setContactArmored] = useState('');
 
-  useEffect(() => { listContactKeys().then(setContacts); }, []);
+  const refreshKeys = () => listPrivateKeys().then(setKeys);
+  useEffect(() => { refreshKeys(); listContactKeys().then(setContacts); }, []);
 
   const run = async (fn) => {
     setBusy(true);
@@ -53,31 +56,35 @@ export default function PgpSettings() {
     await importPrivateKey(armoredInput.trim(), importPassphrase);
     setArmoredInput('');
     setImportPassphrase('');
+    await refreshKeys();
   });
 
   const handleUnlock = () => run(async () => {
-    await unlockStoredKey(unlockPassphrase);
+    await unlockKeys(unlockPassphrase);
     setUnlockPassphrase('');
     setUnlockFormOpen(false);
   });
 
   const handleExportPublic = () => run(async () => {
-    const armored = await ownPublicKeyArmored();
+    const armored = (await ownPublicKeysArmored()).join('\n');
     const blob = new Blob([armored], { type: 'application/pgp-keys' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'publickey.asc';
+    a.download = 'publickeys.asc';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   });
 
-  const handleRemoveKey = () => {
-    if (!removeArmed) { setRemoveArmed(true); return; }
-    setRemoveArmed(false);
-    run(removePrivateKey);
+  const handleRemoveKey = (fingerprint) => {
+    if (removeArmed !== fingerprint) { setRemoveArmed(fingerprint); return; }
+    setRemoveArmed(null);
+    run(async () => {
+      await removeKey(fingerprint);
+      await refreshKeys();
+    });
   };
 
   const handleAddContact = () => run(async () => {
@@ -106,9 +113,6 @@ export default function PgpSettings() {
     background: 'var(--bg-tertiary)', color: 'var(--text-primary)', cursor: busy ? 'default' : 'pointer',
     fontSize: 13, opacity: busy ? 0.6 : 1,
   };
-  const keyInfoLine = pgp.meta
-    ? t('admin.pgp.keyInfo', { emails: (pgp.meta.emails || []).join(', '), fingerprint: pgp.meta.fingerprint })
-    : null;
 
   return (
     <div style={{ maxWidth: 560 }}>
@@ -122,67 +126,75 @@ export default function PgpSettings() {
       )}
 
       <Row title={t('admin.pgp.yourKey')} help={t('admin.pgp.yourKeyHelp')}>
-        {pgp.meta && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
-            <span style={{ fontSize: 12.5, color: pgp.unlocked ? 'var(--green, #2fb344)' : 'var(--text-tertiary)' }}>
-              ● {pgp.unlocked ? t('admin.pgp.unlocked') : t('admin.pgp.locked')}
-            </span>
-            <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>{keyInfoLine}</span>
-            {pgp.unlocked && (
-              <>
-                <button type="button" onClick={handleExportPublic} disabled={busy} style={buttonStyle}>
-                  {t('admin.pgp.exportPublic')}
-                </button>
-                <button type="button" onClick={lock} disabled={busy} style={buttonStyle}>
+        {keys.map(k => {
+          const unlocked = pgp.fingerprints.includes(k.fingerprint);
+          return (
+            <div key={k.fingerprint} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '5px 0' }}>
+              <span style={{ fontSize: 12.5, color: unlocked ? 'var(--green, #2fb344)' : 'var(--text-tertiary)' }}>
+                ● {unlocked ? t('admin.pgp.unlocked') : t('admin.pgp.locked')}
+              </span>
+              <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
+                {t('admin.pgp.keyInfo', { emails: (k.emails || []).join(', '), fingerprint: k.fingerprint })}
+              </span>
+              {unlocked && (
+                <button type="button" onClick={lock} disabled={busy} style={{ ...buttonStyle, padding: '3px 10px', fontSize: 12 }}>
                   {t('admin.pgp.lock')}
                 </button>
-              </>
-            )}
+              )}
+              <button
+                type="button"
+                onClick={() => handleRemoveKey(k.fingerprint)}
+                disabled={busy}
+                style={{ ...buttonStyle, padding: '3px 10px', fontSize: 12, marginLeft: 'auto', color: 'var(--red, #f87171)' }}
+              >
+                {removeArmed === k.fingerprint ? t('admin.pgp.removeConfirm') : t('admin.pgp.remove')}
+              </button>
+            </div>
+          );
+        })}
+        {keys.length > 0 && (
+          <div style={{ marginBottom: 10 }}>
+            <button type="button" onClick={handleExportPublic} disabled={busy} style={buttonStyle}>
+              {t('admin.pgp.exportPublic')}
+            </button>
           </div>
         )}
-        {!pgp.unlocked && (
-          <form onSubmit={e => { e.preventDefault(); handleImport(); }} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' }}>
-              {pgp.meta ? t('admin.pgp.replaceKey') : t('admin.pgp.armoredLabel')}
-            </label>
-            <textarea
-              value={armoredInput}
-              onChange={e => setArmoredInput(e.target.value)}
-              rows={4}
-              placeholder="-----BEGIN PGP PRIVATE KEY BLOCK-----"
-              style={{ ...inputStyle, fontFamily: 'monospace', fontSize: 12, resize: 'vertical' }}
-            />
-            <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' }}>
-              {t('admin.pgp.passphraseLabel')}
-            </label>
-            <input
-              type="password"
-              value={importPassphrase}
-              onChange={e => setImportPassphrase(e.target.value)}
-              autoComplete="new-password"
-              style={inputStyle}
-            />
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button type="submit" disabled={busy || !armoredInput.trim() || !importPassphrase} style={buttonStyle}>
-                {t('admin.pgp.import')}
+        <form onSubmit={e => { e.preventDefault(); handleImport(); }} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' }}>
+            {t('admin.pgp.armoredLabel')}
+          </label>
+          <textarea
+            value={armoredInput}
+            onChange={e => setArmoredInput(e.target.value)}
+            rows={4}
+            placeholder="-----BEGIN PGP PRIVATE KEY BLOCK-----"
+            style={{ ...inputStyle, fontFamily: 'monospace', fontSize: 12, resize: 'vertical' }}
+          />
+          <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' }}>
+            {t('admin.pgp.passphraseLabel')}
+          </label>
+          <input
+            type="password"
+            value={importPassphrase}
+            onChange={e => setImportPassphrase(e.target.value)}
+            autoComplete="new-password"
+            style={inputStyle}
+          />
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="submit" disabled={busy || !armoredInput.trim() || !importPassphrase} style={buttonStyle}>
+              {t('admin.pgp.import')}
+            </button>
+            {keys.length > 0 && pgp.count < keys.length && (
+              <button type="button" onClick={() => setUnlockFormOpen(open => !open)} disabled={busy} style={buttonStyle}>
+                {t('admin.pgp.unlockTitle')}
               </button>
-              {pgp.meta && (
-                <>
-                  <button type="button" onClick={() => setUnlockFormOpen(open => !open)} disabled={busy} style={buttonStyle}>
-                    {t('admin.pgp.unlockTitle')}
-                  </button>
-                  <button type="button" onClick={handleRemoveKey} disabled={busy} style={{ ...buttonStyle, color: 'var(--red, #f87171)' }}>
-                    {removeArmed ? t('admin.pgp.removeConfirm') : t('admin.pgp.remove')}
-                  </button>
-                </>
-              )}
-            </div>
-            <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
-              {t('admin.pgp.passphraseHint')}
-            </span>
-          </form>
-        )}
-        {unlockFormOpen && !pgp.unlocked && pgp.meta && (
+            )}
+          </div>
+          <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
+            {t('admin.pgp.passphraseHint')}
+          </span>
+        </form>
+        {unlockFormOpen && (
           <form onSubmit={e => { e.preventDefault(); handleUnlock(); }} style={{ display: 'flex', gap: 8, marginTop: 10 }}>
             <input
               type="password"

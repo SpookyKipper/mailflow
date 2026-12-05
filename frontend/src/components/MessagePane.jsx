@@ -392,6 +392,9 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
   }, [blockRemoteImages, imageWhitelist]);
 
   useLayoutEffect(() => {
+    // The decrypted body belongs to the message it was decrypted from — dropped whenever
+    // the selection moves, BEFORE the cache can short-circuit the rest of this effect.
+    setPgpBody(null);
     if (!selectedMessageId) {
       setBody(null);
       setBodyError(null);
@@ -417,7 +420,6 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
 
     // Clear previous content immediately so stale body never shows for a new message
     setBody(null);
-    setPgpBody(null);
     setBodyError(null);
     setLoadingBody(true);
 

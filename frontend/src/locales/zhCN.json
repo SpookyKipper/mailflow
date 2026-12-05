@@ -2145,7 +2145,6 @@
       "keyInfo": "{{emails}} · {{fingerprint}}",
       "exportPublic": "导出公钥",
       "lock": "锁定",
-      "replaceKey": "替换私钥 (.asc)",
       "armoredLabel": "ASCII 封装的私钥 (.asc)",
       "passphraseLabel": "密钥口令",
       "passphraseHint": "口令在本设备上加密密钥，绝不会发送到服务器。无法找回：请务必备份你的密钥。",
