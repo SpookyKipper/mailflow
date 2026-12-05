@@ -2159,7 +2159,12 @@
       "contactEmail": "Email address",
       "contactEmailInvalid": "Enter a valid email address.",
       "addContact": "Add key",
-      "removeContact": "Remove"
+      "removeContact": "Remove",
+      "transferTitle": "Transfer between devices",
+      "transferHelp": "Export all keys to a file and import it on another device — nothing has to be retyped. Private keys stay protected by their passphrases; unlock them here as usual after importing.",
+      "exportAll": "Export all keys",
+      "importAll": "Import keys from file",
+      "importDone": "Imported {{keys}} keys and {{contacts}} contact keys."
     }
   },
   "blockList": {

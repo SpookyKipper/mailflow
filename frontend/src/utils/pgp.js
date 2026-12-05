@@ -15,6 +15,8 @@ import {
   listPrivateKeyRecords,
   savePrivateKeyRecord,
   deletePrivateKeyRecord,
+  listContactKeys,
+  saveContactKey,
 } from './pgpKeys.js';
 
 let openpgpPromise = null;
@@ -229,4 +231,56 @@ export async function describePublicKey(armored) {
     fingerprint: key.getFingerprint().toUpperCase(),
     emails: key.users.map(u => u.userID?.email).filter(Boolean),
   };
+}
+
+// Transfer between devices: one JSON file with every stored key. Private keys travel in
+// their stored form — passphrase-encrypted armor — so the file is safe to handle and
+// nothing has to be retyped on the other device; unlocking there works as always.
+const BUNDLE_FORMAT = 'mailflow-pgp-keys';
+const BUNDLE_VERSION = 1;
+
+export async function exportAllKeys() {
+  const [privateKeys, contacts] = await Promise.all([listPrivateKeyRecords(), listContactKeys()]);
+  return JSON.stringify({
+    format: BUNDLE_FORMAT,
+    version: BUNDLE_VERSION,
+    exportedAt: new Date().toISOString(),
+    privateKeys: privateKeys.map(({ fingerprint, emails, armored }) => ({ fingerprint, emails, armored })),
+    contacts: contacts.map(({ email, fingerprint, armored }) => ({ email, fingerprint, armored })),
+  }, null, 2);
+}
+
+export async function importAllKeys(text) {
+  let bundle;
+  try {
+    bundle = JSON.parse(String(text));
+  } catch {
+    throw new Error('Not a MailFlow key export file');
+  }
+  if (bundle?.format !== BUNDLE_FORMAT || !Array.isArray(bundle.privateKeys)) {
+    throw new Error('Not a MailFlow key export file');
+  }
+  const openpgp = await lib();
+  let keys = 0;
+  let contacts = 0;
+  for (const entry of bundle.privateKeys) {
+    const armored = repairArmor(String(entry?.armored || ''));
+    const key = await openpgp.readKey({ armoredKey: armored })
+      .catch(() => { throw new Error('The file contains an unreadable private key'); });
+    if (!key.isPrivate()) throw new Error('The file contains a public key where a private key was expected');
+    const fingerprint = key.getFingerprint().toUpperCase();
+    await savePrivateKeyRecord({
+      fingerprint,
+      emails: key.users.map(u => u.userID?.email).filter(Boolean),
+      armored,
+      publicArmored: key.toPublic().armor(),
+    }, fingerprint);
+    keys++;
+  }
+  for (const entry of bundle.contacts || []) {
+    if (!entry?.email || !entry.armored) continue;
+    await saveContactKey(entry.email, entry.armored, entry.fingerprint || null);
+    contacts++;
+  }
+  return { keys, contacts };
 }

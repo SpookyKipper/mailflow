@@ -251,3 +251,37 @@ describe('describePublicKey', () => {
     await assert.rejects(() => describePublicKey('not a key'), /Not a readable OpenPGP key/);
   });
 });
+
+describe('key transfer (export/import all)', () => {
+  test('export then import on a fresh storage restores keys and contacts', async () => {
+    const { importPrivateKey: ipk, unlockKeys: uk, listPrivateKeys: lpk } = await import('./pgp.js');
+    const { saveContactKey: sc, listContactKeys: lc } = await import('./pgpKeys.js');
+    const { exportAllKeys, importAllKeys } = await import('./pgp.js');
+    const { describePublicKey: dpk } = await import('./pgp.js');
+
+    const meta = await ipk(keyArmored, PASSPHRASE);
+    await sc('friend@example.com', recipientArmored, (await dpk(recipientArmored)).fingerprint);
+    const bundle = await exportAllKeys();
+    const parsed = JSON.parse(bundle);
+    assert.equal(parsed.format, 'mailflow-pgp-keys');
+    assert.equal(parsed.privateKeys.length, 1);
+    assert.equal(parsed.contacts.length, 1);
+
+    // The other device: fresh storage, same passphrase knowledge.
+    setPgpKeysBackendForTest(memoryBackend());
+    const result = await importAllKeys(bundle);
+    assert.deepEqual(result, { keys: 1, contacts: 1 });
+    const restored = await lpk();
+    assert.equal(restored.length, 1);
+    assert.equal(restored[0].fingerprint, meta.fingerprint);
+    await uk(PASSPHRASE);
+    assert.equal(await decryptArmoredText(await encryptTo('across devices', keyArmored)), 'across devices');
+    assert.equal((await lc()).length, 1);
+  });
+
+  test('a file that is not a MailFlow export is refused', async () => {
+    const { importAllKeys } = await import('./pgp.js');
+    await assert.rejects(() => importAllKeys('{"nope": true}'), /Not a MailFlow key export/);
+    await assert.rejects(() => importAllKeys('not json at all'), /Not a MailFlow key export/);
+  });
+});

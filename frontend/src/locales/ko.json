@@ -2159,7 +2159,12 @@
       "contactEmail": "이메일 주소",
       "contactEmailInvalid": "올바른 이메일 주소를 입력하세요.",
       "addContact": "키 추가",
-      "removeContact": "제거"
+      "removeContact": "제거",
+      "transferTitle": "기기 간 이동",
+      "transferHelp": "모든 키를 파일로 내보내 다른 기기에서 가져오세요. 다시 입력할 필요가 없습니다. 개인 키는 암호 문구로 계속 보호되며, 가져온 후 여기서 평소와 같이 잠금을 해제하면 됩니다.",
+      "exportAll": "모든 키 내보내기",
+      "importAll": "파일에서 키 가져오기",
+      "importDone": "키 {{keys}}개와 연락처 키 {{contacts}}개를 가져왔습니다."
     }
   },
   "blockList": {
