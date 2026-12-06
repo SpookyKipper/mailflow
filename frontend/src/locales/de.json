@@ -446,7 +446,9 @@
       "failed": "Entschlüsselung fehlgeschlagen.",
       "lockedFirst": "Entsperre deinen Schlüssel in den Einstellungen, um diese Nachricht zu lesen.",
       "attachmentsTitle": "Entschlüsselte Anhänge",
-      "download": "Herunterladen"
+      "download": "Herunterladen",
+      "decryptedInline": "PGP/Inline-Nachricht — mit deinem Schlüssel entschlüsselt.",
+      "decryptedMime": "PGP/MIME-Nachricht — mit deinem Schlüssel entschlüsselt."
     }
   },
   "messageList": {

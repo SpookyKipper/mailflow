@@ -448,7 +448,9 @@
       "failed": "Odszyfrowywanie nie powiodło się.",
       "lockedFirst": "Odblokuj klucz w ustawieniach, aby odszyfrować tę wiadomość.",
       "attachmentsTitle": "Odszyfrowane załączniki",
-      "download": "Pobierz"
+      "download": "Pobierz",
+      "decryptedInline": "Wiadomość PGP/Inline — odszyfrowana Twoim kluczem.",
+      "decryptedMime": "Wiadomość PGP/MIME — odszyfrowana Twoim kluczem."
     }
   },
   "messageList": {

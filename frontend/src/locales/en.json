@@ -446,7 +446,9 @@
       "failed": "Decryption failed.",
       "lockedFirst": "Unlock your key in Settings to decrypt this message.",
       "attachmentsTitle": "Decrypted attachments",
-      "download": "Download"
+      "download": "Download",
+      "decryptedInline": "PGP/Inline message — decrypted with your key.",
+      "decryptedMime": "PGP/MIME message — decrypted with your key."
     }
   },
   "messageList": {

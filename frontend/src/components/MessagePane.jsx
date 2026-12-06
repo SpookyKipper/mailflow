@@ -1614,6 +1614,21 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
           </div>
         )}
 
+        {/* Decrypted: the padlock notice above the content */}
+        {pgpBody && (
+          <div className="msg-notice" style={{
+            display: 'flex', alignItems: 'center', gap: 8,
+            marginBottom: 12, padding: '9px 14px',
+            fontSize: 12, color: 'var(--text-secondary)',
+          }}>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+              <path d="M7 11V7a5 5 0 0110 0v4" />
+            </svg>
+            <span>{pgpDetection.kind === 'mime' ? t('message.pgp.decryptedMime') : t('message.pgp.decryptedInline')}</span>
+          </div>
+        )}
+
         {/* AI action results — pinned boxes above the message (#204) */}
         {Object.keys(aiResults).length > 0 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
@@ -1680,8 +1695,10 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
           </div>
         )}
 
-        {/* No content */}
-        {!loadingBody && !bodyError && body && !body.html && !body.text && !pgpHidden && (
+        {/* No content — judged by what is actually shown, and hidden while the decrypt panel
+            stands in: a PGP/MIME message's raw body is empty even after its decryption
+            delivered the content beside this notice. */}
+        {!loadingBody && !bodyError && !pgpHidden && shownBody && !shownBody.html && !shownBody.text && (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 12, padding: '20px 0' }}>
             <div style={{ fontSize: 14, color: 'var(--text-tertiary)' }}>
               {t('message.noContent')}

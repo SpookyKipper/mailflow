@@ -446,7 +446,9 @@
       "failed": "복호화에 실패했습니다.",
       "lockedFirst": "이 메시지를 복호화하려면 설정에서 키 잠금을 해제하세요.",
       "attachmentsTitle": "복호화된 첨부 파일",
-      "download": "다운로드"
+      "download": "다운로드",
+      "decryptedInline": "PGP/Inline 메시지 — 내 키로 복호화되었습니다.",
+      "decryptedMime": "PGP/MIME 메시지 — 내 키로 복호화되었습니다."
     }
   },
   "messageList": {

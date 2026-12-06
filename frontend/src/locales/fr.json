@@ -446,7 +446,9 @@
       "failed": "Échec du déchiffrement.",
       "lockedFirst": "Déverrouillez votre clé dans les paramètres pour déchiffrer ce message.",
       "attachmentsTitle": "Pièces jointes déchiffrées",
-      "download": "Télécharger"
+      "download": "Télécharger",
+      "decryptedInline": "Message PGP/Inline — déchiffré avec votre clé.",
+      "decryptedMime": "Message PGP/MIME — déchiffré avec votre clé."
     }
   },
   "messageList": {
