@@ -2164,7 +2164,9 @@
       "importAll": "Importar claves desde un archivo",
       "importDone": "Se importaron {{keys}} claves y {{contacts}} claves de contactos.",
       "transferTitle": "Transferencia entre dispositivos",
-      "transferHelp": "Exporta todas las claves a un archivo e impórtalo en otro dispositivo; no hay que volver a escribir nada. Las claves privadas siguen protegidas por sus frases; tras importar, desbloquéalas aquí como siempre."
+      "transferHelp": "Exporta todas las claves a un archivo e impórtalo en otro dispositivo; no hay que volver a escribir nada. Las claves privadas siguen protegidas por sus frases; tras importar, desbloquéalas aquí como siempre.",
+      "exportPrivate": "Exportar clave privada",
+      "exportPrivateHint": "Descarga la clave almacenada, todavía protegida por su frase — como un archivo .asc clásico."
     }
   },
   "blockList": {

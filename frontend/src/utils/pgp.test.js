@@ -285,3 +285,53 @@ describe('key transfer (export/import all)', () => {
     await assert.rejects(() => importAllKeys('not json at all'), /Not a MailFlow key export/);
   });
 });
+
+describe('legacy single-key storage migration', () => {
+  test('a key stored before the multi-key change is picked up and re-filed', async () => {
+    // The old shape: one record under the bare id, no fingerprint prefix.
+    const backend = memoryBackend();
+    setPgpKeysBackendForTest(backend);
+    const legacyRecord = {
+      fingerprint: (await openpgp.readKey({ armoredKey: keyArmored })).getFingerprint().toUpperCase(),
+      emails: ['me@example.com'],
+      armored: (await openpgp.encryptKey({
+        privateKey: await openpgp.readKey({ armoredKey: keyArmored }),
+        passphrase: PASSPHRASE,
+      })).armor(),
+    };
+    await backend.put('private-key', legacyRecord);
+
+    const records = await listPrivateKeys();
+    assert.equal(records.length, 1);
+    assert.equal(records[0].fingerprint, legacyRecord.fingerprint);
+    // The legacy slot is gone; the key now lives under its fingerprint.
+    assert.equal(await backend.get('private-key'), undefined);
+    // And it keeps working: unlock and decrypt.
+    await unlockKeys(PASSPHRASE);
+    assert.equal(await decryptArmoredText(await encryptTo('after migration', keyArmored)), 'after migration');
+  });
+
+  test('a legacy record duplicating a fingerprint-keyed one is dropped, not doubled', async () => {
+    const backend = memoryBackend();
+    setPgpKeysBackendForTest(backend);
+    await importPrivateKey(keyArmored, PASSPHRASE);
+    const modern = (await listPrivateKeys())[0];
+    await backend.put('private-key', { ...modern });
+    const records = await listPrivateKeys();
+    assert.equal(records.length, 1);
+    assert.equal(await backend.get('private-key'), undefined);
+  });
+});
+
+describe('private key export', () => {
+  test('the exported .asc decrypts with the key passphrase', async () => {
+    await importPrivateKey(keyArmored, PASSPHRASE);
+    const [record] = await listPrivateKeys();
+    assert.match(record.armored, /-----BEGIN PGP PRIVATE KEY BLOCK-----/);
+    const key = await openpgp.decryptKey({
+      privateKey: await openpgp.readKey({ armoredKey: record.armored }),
+      passphrase: PASSPHRASE,
+    });
+    assert.equal(key.isDecrypted(), true);
+  });
+});

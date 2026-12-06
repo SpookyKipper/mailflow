@@ -94,8 +94,25 @@ function store() { return backend || idbBackend(); }
 // Private keys: one record per key, id'd by fingerprint — multiple keys are supported
 // (personal and work, before and after a rotation). Read failures resolve to empty so a
 // database that cannot open looks like "no keys stored", never breaks rendering.
+//
+// The single-key era stored its one record under the bare id 'private-key', which the
+// fingerprint-prefixed scan never sees — so a key imported before the multi-key change
+// vanished from the list. Migrate it on first read, then read it like any other.
+const LEGACY_SINGLE_KEY_ID = 'private-key';
+
 export async function listPrivateKeyRecords() {
-  try { return await store().scan(PRIVATE_KEY_PREFIX) || []; } catch { return []; }
+  try {
+    const records = await store().scan(PRIVATE_KEY_PREFIX) || [];
+    const legacy = await store().get(LEGACY_SINGLE_KEY_ID);
+    if (legacy?.fingerprint && legacy.armored) {
+      if (!records.some(r => r.fingerprint === legacy.fingerprint)) {
+        await store().put(PRIVATE_KEY_PREFIX + legacy.fingerprint, legacy);
+        records.push(legacy);
+      }
+      await store().delete(LEGACY_SINGLE_KEY_ID);
+    }
+    return records;
+  } catch { return []; }
 }
 
 export async function savePrivateKeyRecord(record, fingerprint) {
