@@ -9,7 +9,7 @@
 // hook transforms .jsx with sucrase, and react-i18next is stubbed because the component only
 // needs t() to return something.
 
-import { test, describe } from 'node:test';
+import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
@@ -86,6 +86,10 @@ globalThis.fetch = async (url, opts = {}) => {
 const React = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { useStore } = await import('../store/index.js');
+// A read here is an optimistic unread change, which the store checks again every 15 s until the
+// server reports a count, for up to three minutes. Nothing here reports one, so the process sat that
+// long after the last test. A different user stops it, as a sign-out does.
+after(() => { useStore.getState().setUser({ id: 'after-all-tests' }); });
 const { shortcutBus } = await import('../utils/shortcutBus.js');
 const { resolveConversationSelection } = await import('../utils/conversation.js');
 const { openAdjacentRow } = await import('../utils/listSelection.js');
@@ -1923,4 +1927,47 @@ describe('MessageList — Gmail important marker', () => {
     assert.doesNotMatch(rowFor('msg-1').textContent, /message\.important/);
     useStore.setState({ categorizationEnabled: false });
   });
+});
+
+// #840: Snooze as a swipe action opens the row's Snooze picker; a time snoozes it, dismissing the
+// picker leaves it where it was.
+test('a swipe set to Snooze opens the picker, and only a chosen time snoozes the row', async () => {
+  const width = window.innerWidth;
+  window.innerWidth = 375;
+  const swipe = async (dir) => {
+    const row = container.querySelector('[data-msgid="msg-1"] .no-callout');
+    assert.ok(row, 'the row is listed');
+    await React.act(async () => {
+      for (const [type, x] of [['touchstart', 200], ['touchmove', dir === 'left' ? 100 : 300], ['touchend', 100]]) {
+        const event = new window.Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'touches', { value: [{ clientX: x, clientY: 100 }] });
+        row.dispatchEvent(event);
+      }
+    });
+  };
+  // The innermost element reading exactly `text` (an option holds its icon beside the label).
+  const byText = text => [...container.ownerDocument.querySelectorAll('div, span, button')].filter(el => el.textContent.trim() === text).at(-1);
+  try {
+    useStore.setState({ swipeActions: { left: 'snooze', right: 'markRead' } });
+    await mount({ rows: [{ ...MESSAGE }], threadedView: false });
+    CALLS = [];
+    await swipe('left');
+    assert.ok(byText('contextMenu.snooze.threeHours'), 'the Snooze picker opens');
+    // Dismissed: the scrim behind the menu closes it, and nothing is snoozed.
+    const scrim = [...container.ownerDocument.querySelectorAll('div[aria-hidden]')].find(el => el.style.zIndex === '3999');
+    await React.act(async () => { scrim.click(); });
+    assert.equal(byText('contextMenu.snooze.threeHours'), undefined, 'the picker closed');
+    assert.ok(container.querySelector('[data-msgid="msg-1"]'), 'the row stays');
+    assert.equal(CALLS.some(c => c.path.includes('/snooze')), false);
+
+    await swipe('left');
+    await React.act(async () => { byText('contextMenu.snooze.threeHours').click(); });
+    const snoozed = CALLS.find(c => c.method === 'POST' && c.path === '/api/mail/messages/msg-1/snooze');
+    assert.ok(snoozed, 'a chosen time snoozes the message');
+    assert.ok(Date.parse(snoozed.body.until) > Date.now() + 2.9 * 3600_000);
+    assert.equal(useStore.getState().messages.some(m => m.id === 'msg-1'), false, 'and takes it out of the list');
+  } finally {
+    window.innerWidth = width;
+    await React.act(async () => { root.unmount(); root = null; useStore.setState({ swipeActions: { left: 'archive', right: 'markRead' }, notifications: [] }); });
+  }
 });

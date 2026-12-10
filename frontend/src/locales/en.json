@@ -397,6 +397,8 @@
       "button": "Unsubscribe",
       "done": "Unsubscribed successfully.",
       "error": "Unsubscribe failed.",
+      "manual": "Opened the unsubscribe page. Please confirm there.",
+      "manualMailto": "Your mail app opened an unsubscribe message. Send it to finish.",
       "moveToTrash": "Move to trash"
     },
     "aiClassify": {
@@ -632,10 +634,17 @@
     "signOut": "Sign out",
     "signingOut": "Signing out…",
     "pinPlaceholder": "Enter PIN",
-    "wrongPin": "Incorrect PIN"
+    "wrongPin": "Incorrect PIN",
+    "composeLostTitle": "Your message could not be restored",
+    "composeLostBody": "The message you were writing when MailFlow locked could not be loaded again. Drafts has the last saved copy.",
+    "unlockRetry": "Could not reach MailFlow. Check your connection and try again."
   },
   "sidebar": {
     "allInboxes": "All Inboxes",
+    "allSent": "All Sent",
+    "allDrafts": "All Drafts",
+    "allArchive": "All Archive",
+    "unifiedViews": "Show inboxes, sent, drafts or archive from all accounts",
     "compose": "Compose",
     "toggleSidebar": "Toggle sidebar",
     "newFolder": "New folder",
@@ -880,7 +889,7 @@
       "error": "Could not label message",
       "placeholder": "Copy or label selected message…"
     },
-    "placeholder": "Search actions…",
+    "placeholder": "Search actions and folders…",
     "noResults": "No actions found",
     "hint": {
       "navigate": "navigate",
@@ -893,7 +902,8 @@
       "settings": "Open Settings",
       "themes": "Open Themes",
       "switchTheme": "Switch to {{theme}} theme",
-      "accountInbox": "{{name}} — Inbox"
+      "accountInbox": "{{name}} — Inbox",
+      "goToFolder": "Go to {{folder}}"
     }
   },
   "shortcuts": {
@@ -1385,6 +1395,8 @@
       "swipeReplyDesc": "Open a reply composer",
       "swipeReplyAll": "Reply All",
       "swipeReplyAllDesc": "Open a reply-all composer",
+      "swipeSnooze": "Snooze",
+      "swipeSnoozeDesc": "Pick a time to bring the message back",
       "swipeDisabled": "Disabled",
       "swipeDisabledDesc": "Turn this swipe direction off",
       "syncFrequency": "Email Sync Frequency",
@@ -1434,6 +1446,9 @@
       "markReadDelayLabel": "Delay",
       "markReadDelaySeconds": "{{count}} second",
       "markReadDelaySeconds_other": "{{count}} seconds",
+      "undoSend": "Undo Send",
+      "undoSendDesc": "How long a sent message can be undone. Off sends it straight away.",
+      "undoSendOff": "Off",
       "hoverQuickActionsMode": "Quick actions on hover",
       "hoverQuickActionsOff": "Off",
       "hoverQuickActionsOffDesc": "Keep Quick Actions hidden until you use the context menu or shortcuts.",
@@ -1486,7 +1501,15 @@
       "notSupported": "Push notifications are not supported in this browser.",
       "iosHint": "To receive push notifications on iOS, add MailFlow to your Home Screen first: tap the Share button, then \"Add to Home Screen\".",
       "notConfigured": "Push notifications are not configured on this server. Add VAPID keys to the .env file to enable them.",
-      "loading": "Working…"
+      "loading": "Working…",
+      "failed": {
+        "permission": "Notifications weren't allowed. Press Enable again and choose Allow, or allow notifications for this site in your browser's settings.",
+        "brave": "Brave turns off push notifications by default. Open brave://settings/privacy, turn on \"Use Google services for push messaging\", restart Brave, then press Enable again.",
+        "timeout": "Your browser's push service didn't answer within 30 seconds. A VPN, firewall or privacy extension may be blocking it.",
+        "service": "Your browser's push service refused the subscription ({{detail}}). A VPN, firewall or privacy extension may be blocking it, and restarting the browser can help.",
+        "server": "MailFlow couldn't set up the subscription ({{detail}}). Try again in a moment.",
+        "other": "Push notifications couldn't be turned on ({{detail}})."
+      }
     },
     "security": {
       "title": "Security",
@@ -1589,7 +1612,27 @@
       "recoveryConfirmPassword": "Confirm the change with your password",
       "recoveryConfirmTotp": "Confirm the change with your current two-factor code",
       "recoveryConfirmOidc": "Confirm the change through single sign-on first. The button sends you to the provider to sign in again, then back here to save.",
-      "recoveryLoadFailed": "Your recovery email could not be loaded. Reload the page to change it."
+      "recoveryLoadFailed": "Your recovery email could not be loaded. Reload the page to change it.",
+      "password": {
+        "title": "Password",
+        "description": "Changing your password signs you out everywhere else. API tokens and linked single sign-on providers keep working: remove them if you think someone else knows your password.",
+        "ssoOnly": "You sign in with single sign-on, so there is no MailFlow password to change.",
+        "current": "Current password",
+        "new": "New password",
+        "confirm": "Confirm new password",
+        "save": "Change password",
+        "saving": "Changing…",
+        "changed": "Password changed. Your other sessions were signed out.",
+        "tooShort": "The new password must be at least 8 characters.",
+        "tooLong": "The new password is too long (at most 72 bytes).",
+        "mismatch": "The new passwords do not match.",
+        "wrongCurrent": "The current password is incorrect.",
+        "tooMany": "Too many attempts. Try again in a few minutes.",
+        "failed": "The password could not be changed."
+      },
+      "eventAdminUserCreate": "User added",
+      "eventPasswordChanged": "Password changed",
+      "eventPasswordChangeFail": "Failed password change"
     },
     "apiTokens": {
       "title": "API tokens",
@@ -1731,7 +1774,14 @@
       "usernameTaken": "That username is already taken.",
       "invalidEmail": "That email address is not valid.",
       "saveFailed": "Could not save: {{message}}",
-      "passwordNotSet": "The other changes were saved, but the password was not set: {{message}}"
+      "passwordNotSet": "The other changes were saved, but the password was not set: {{message}}",
+      "addUserTitle": "Add a user",
+      "addUserDescription": "Create an account with a username and password, without an invite. They can change the password in Settings > Security.",
+      "addUserUsername": "Username",
+      "addUserPassword": "Password (at least 8 characters)",
+      "addUserButton": "Add user",
+      "addUserSaving": "Adding…",
+      "addUserDone": "Added {{username}}. They can sign in now."
     },
     "ai": {
       "title": "AI Assistant",
@@ -2167,6 +2217,10 @@
       "importDone": "Imported {{keys}} keys and {{contacts}} contact keys.",
       "exportPrivate": "Export private key",
       "exportPrivateHint": "Downloads the stored key, still protected by its passphrase — as a classic .asc file."
+    },
+    "adminOnly": {
+      "badge": "Admin",
+      "hint": "Only admins see this. It applies to everyone on this server."
     }
   },
   "blockList": {
@@ -2610,5 +2664,9 @@
     "adminEnable": "Allow notification webhooks for users",
     "origins": "Allowed private origins (one per line)",
     "originsHelp": "Enter exact origins including scheme, host and port, without a path. Public endpoints require HTTPS. Allowed private destinations may use HTTP; loopback, link-local and reserved addresses remain blocked."
+  },
+  "downloads": {
+    "saved": "Saved to Downloads",
+    "failed": "Download failed"
   }
 }

@@ -397,6 +397,8 @@
       "button": "取消订阅",
       "done": "取消订阅成功。",
       "error": "取消订阅失败。",
+      "manual": "已打开退订页面，请在该页面确认。",
+      "manualMailto": "邮件应用已打开退订邮件，发送后即可完成退订。",
       "moveToTrash": "移至垃圾箱"
     },
     "aiClassify": {
@@ -632,10 +634,17 @@
     "signOut": "退出登录",
     "signingOut": "正在退出…",
     "pinPlaceholder": "输入 PIN 码",
-    "wrongPin": "PIN 码错误"
+    "wrongPin": "PIN 码错误",
+    "composeLostTitle": "无法恢复您的邮件",
+    "composeLostBody": "MailFlow 锁定时您正在撰写的邮件无法重新加载。草稿中有最后保存的副本。",
+    "unlockRetry": "无法连接到 MailFlow。请检查网络连接后重试。"
   },
   "sidebar": {
     "allInboxes": "所有收件箱",
+    "allSent": "所有已发送",
+    "allDrafts": "所有草稿",
+    "allArchive": "所有归档",
+    "unifiedViews": "显示所有账户的收件箱、已发送、草稿或归档",
     "compose": "撰写",
     "toggleSidebar": "切换侧边栏",
     "newFolder": "新建文件夹",
@@ -880,7 +889,7 @@
       "error": "无法为邮件添加标签",
       "placeholder": "复制或标记所选邮件…"
     },
-    "placeholder": "搜索操作…",
+    "placeholder": "搜索操作和文件夹…",
     "noResults": "未找到任何操作",
     "hint": {
       "navigate": "导航",
@@ -893,7 +902,8 @@
       "settings": "打开设置",
       "themes": "打开主题",
       "switchTheme": "切换至「{{theme}}」主题",
-      "accountInbox": "{{name}} — 收件箱"
+      "accountInbox": "{{name}} — 收件箱",
+      "goToFolder": "前往 {{folder}}"
     }
   },
   "shortcuts": {
@@ -1385,6 +1395,8 @@
       "swipeReplyDesc": "打开回复编辑器",
       "swipeReplyAll": "回复全部",
       "swipeReplyAllDesc": "打开全部回复编辑器",
+      "swipeSnooze": "稍后提醒",
+      "swipeSnoozeDesc": "选择邮件重新出现的时间",
       "swipeDisabled": "禁用",
       "swipeDisabledDesc": "关闭此滑动方向",
       "syncFrequency": "邮件同步频率",
@@ -1434,6 +1446,9 @@
       "markReadDelayLabel": "延迟",
       "markReadDelaySeconds": "{{count}} 秒",
       "markReadDelaySeconds_other": "{{count}} 秒",
+      "undoSend": "撤回发送",
+      "undoSendDesc": "已发送邮件可撤回的时间。关闭则立即发送。",
+      "undoSendOff": "关闭",
       "hoverQuickActionsMode": "悬停快速操作",
       "hoverQuickActionsOff": "关闭",
       "hoverQuickActionsOffDesc": "隐藏快速操作，直到使用右键菜单或快捷键。",
@@ -1486,7 +1501,15 @@
       "notSupported": "此浏览器不支持推送通知。",
       "iosHint": "若要在 iOS 上接收推送通知，请先将 MailFlow 添加到主屏幕：点击「分享」按钮，再选择「添加到主屏幕」。",
       "notConfigured": "此服务器尚未配置推送通知。请在 .env 文件中添加 VAPID 密钥以启用。",
-      "loading": "处理中…"
+      "loading": "处理中…",
+      "failed": {
+        "permission": "未允许通知。请再次点击“启用”并选择“允许”，或在浏览器设置中允许此网站发送通知。",
+        "brave": "Brave 默认关闭推送通知。请打开 brave://settings/privacy，开启“使用 Google 服务推送消息”，重启 Brave，然后再次点击“启用”。",
+        "timeout": "浏览器的推送服务在 30 秒内没有响应。可能被 VPN、防火墙或隐私扩展拦截。",
+        "service": "浏览器的推送服务拒绝了订阅（{{detail}}）。可能被 VPN、防火墙或隐私扩展拦截，重启浏览器也可能有帮助。",
+        "server": "MailFlow 无法设置订阅（{{detail}}）。请稍后重试。",
+        "other": "无法启用推送通知（{{detail}}）。"
+      }
     },
     "security": {
       "title": "安全",
@@ -1589,7 +1612,27 @@
       "recoveryConfirmPassword": "请使用密码确认此更改",
       "recoveryConfirmTotp": "请使用当前的双因素验证码确认此更改",
       "recoveryConfirmOidc": "请先通过单点登录确认此更改。按钮会将你带到提供商重新登录，然后返回此处保存。",
-      "recoveryLoadFailed": "无法加载您的恢复邮箱。请重新加载页面后再修改。"
+      "recoveryLoadFailed": "无法加载您的恢复邮箱。请重新加载页面后再修改。",
+      "password": {
+        "title": "密码",
+        "description": "更改密码后，其他所有设备上的登录都会退出。API 令牌和已关联的单点登录提供方仍可使用：如果你认为他人知道你的密码，请将其移除。",
+        "ssoOnly": "你通过单点登录登录，因此没有可更改的 MailFlow 密码。",
+        "current": "当前密码",
+        "new": "新密码",
+        "confirm": "确认新密码",
+        "save": "更改密码",
+        "saving": "正在更改…",
+        "changed": "密码已更改，其他会话已退出。",
+        "tooShort": "新密码至少需要 8 个字符。",
+        "tooLong": "新密码过长（最多 72 字节）。",
+        "mismatch": "两次输入的新密码不一致。",
+        "wrongCurrent": "当前密码不正确。",
+        "tooMany": "尝试次数过多，请几分钟后再试。",
+        "failed": "无法更改密码。"
+      },
+      "eventAdminUserCreate": "已添加用户",
+      "eventPasswordChanged": "密码已更改",
+      "eventPasswordChangeFail": "密码更改失败"
     },
     "apiTokens": {
       "title": "API 令牌",
@@ -1731,7 +1774,14 @@
       "usernameTaken": "该用户名已被占用。",
       "invalidEmail": "该邮箱地址无效。",
       "saveFailed": "无法保存：{{message}}",
-      "passwordNotSet": "其他更改已保存，但未设置密码：{{message}}"
+      "passwordNotSet": "其他更改已保存，但未设置密码：{{message}}",
+      "addUserTitle": "添加用户",
+      "addUserDescription": "无需邀请，直接用用户名和密码创建账户。密码可在 设置 > 安全 中更改。",
+      "addUserUsername": "用户名",
+      "addUserPassword": "密码（至少 8 个字符）",
+      "addUserButton": "添加用户",
+      "addUserSaving": "正在添加…",
+      "addUserDone": "已添加 {{username}}，现在即可登录。"
     },
     "ai": {
       "title": "AI 助手",
@@ -2167,6 +2217,10 @@
       "importDone": "已导入 {{keys}} 个密钥和 {{contacts}} 个联系人公钥。",
       "exportPrivate": "导出私钥",
       "exportPrivateHint": "下载存储的密钥，仍受口令保护——即经典的 .asc 文件。"
+    },
+    "adminOnly": {
+      "badge": "管理员",
+      "hint": "仅管理员可见。此设置适用于该服务器上的所有人。"
     }
   },
   "blockList": {
@@ -2610,5 +2664,9 @@
     "adminEnable": "允许用户使用通知 Webhook",
     "origins": "允许的私网来源（每行一个）",
     "originsHelp": "输入包含协议、主机和端口的完整来源，不包含路径。公网端点必须使用 HTTPS。允许的私网目标可使用 HTTP，但仍禁止环回、链路本地及保留地址。"
+  },
+  "downloads": {
+    "saved": "已保存到“下载”",
+    "failed": "下载失败"
   }
 }
