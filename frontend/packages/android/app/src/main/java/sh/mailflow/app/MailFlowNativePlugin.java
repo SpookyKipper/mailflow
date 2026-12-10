@@ -97,8 +97,16 @@ public class MailFlowNativePlugin extends Plugin {
     public void load() {
         instance = this;
         createNotificationChannel(getContext());
-        restoreDownloadedUpdateState();
-        checkForUpdatesInBackground(false, null);
+        if (updateCheckEnabled()) {
+            restoreDownloadedUpdateState();
+            checkForUpdatesInBackground(false, null);
+        } else {
+            clearDownloadedUpdateState();
+        }
+    }
+
+    private boolean updateCheckEnabled() {
+        return getContext().getResources().getBoolean(R.bool.update_check_enabled);
     }
 
     @PluginMethod
@@ -208,6 +216,16 @@ public class MailFlowNativePlugin extends Plugin {
     }
 
     private void checkForUpdatesInBackground(boolean verbose, PluginCall call) {
+        if (!updateCheckEnabled()) {
+            if (call != null) {
+                JSObject result = new JSObject();
+                result.put("updateAvailable", false);
+                result.put("disabled", true);
+                call.resolve(result);
+            }
+            return;
+        }
+
         if (!verbose && updateCheckStarted) {
             if (call != null) {
                 JSObject result = new JSObject();
