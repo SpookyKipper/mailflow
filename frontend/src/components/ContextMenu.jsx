@@ -2,11 +2,12 @@ import { Fragment, useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { copyToClipboard } from '../utils/clipboard.js';
 import { useStore } from '../store/index.js';
+import { useAccountFolders } from '../hooks/useAccountFolders.js';
 import { api } from '../utils/api.js';
 import { getContextMenuPolicy, resolveContextMenuMessage } from '../utils/contextMenuPolicy.js';
 import { downloadEml } from '../utils/downloadEml.js';
 import { isSnoozed } from '../utils/snoozeActions.js';
-import { SNOOZE_DEFAULT_TIME, snoozeCustomUntil, snoozeDefaultDate, snoozeMinDate } from '../utils/snoozeTimes.js';
+import { SNOOZE_DEFAULT_TIME, snoozeCustomUntil, snoozeDefaultDate, snoozeMaxDate, snoozeMinDate, snoozeTooFar } from '../utils/snoozeTimes.js';
 import { usePluginCollected } from '../plugins/PluginSlot.jsx';
 import TagMenu from '../tags/TagMenu.jsx';
 import MessageHeaderModal from './MessageHeaderModal.jsx';
@@ -36,7 +37,9 @@ export default function ContextMenu({ x, y, message, onClose, onAction, defaultM
   // Pull the current account so we can render the spam/ham visibility based on
   // folder_mappings.spam + special_use heuristics instead of a fragile name match.
   const account = useStore(s => s.accounts.find(a => a.id === message.account_id));
-  const accountFolders = useStore(s => s.folders[message.account_id] || []);
+  // Loaded when missing: without it an account whose list the sidebar has not loaded shows no
+  // Mark as spam.
+  const accountFolders = useAccountFolders(message.account_id);
   const categorizationEnabled = useStore(s => s.categorizationEnabled);
   const categorizationActive = categorizationEnabled || !!account?.categorization_enabled;
   const menuRef = useRef(null);
@@ -53,6 +56,8 @@ export default function ContextMenu({ x, y, message, onClose, onAction, defaultM
   const [customSnoozeView, setCustomSnoozeView] = useState(false);
   const [customDate, setCustomDate] = useState('');
   const [customTime, setCustomTime] = useState(SNOOZE_DEFAULT_TIME);
+  const customUntil = customDate && customTime ? snoozeCustomUntil(customDate, customTime) : null;
+  const customUntilOk = Boolean(customUntil) && !snoozeTooFar(customUntil);
   // false, or which category list is open: 'message' (this message), 'sender' or 'domain' (#490).
   const [categorizeView, setCategorizeView] = useState(false);
   const [folderSearch, setFolderSearch] = useState('');
@@ -566,6 +571,7 @@ export default function ContextMenu({ x, y, message, onClose, onAction, defaultM
                     type="date"
                     value={customDate}
                     min={snoozeMinDate()}
+                    max={snoozeMaxDate()}
                     onChange={e => setCustomDate(e.target.value)}
                     style={{
                       flex: 1, background: 'var(--bg-hover)', border: '1px solid var(--border)',
@@ -585,10 +591,10 @@ export default function ContextMenu({ x, y, message, onClose, onAction, defaultM
                   />
                 </div>
                 <button
-                  disabled={!customDate || !customTime}
+                  disabled={!customUntilOk}
                   onClick={() => {
                     const d = snoozeCustomUntil(customDate, customTime);
-                    if (!d) return;
+                    if (!d || snoozeTooFar(d)) return;
                     onAction(snoozeAction, d.toISOString());
                     onClose();
                   }}
@@ -596,7 +602,7 @@ export default function ContextMenu({ x, y, message, onClose, onAction, defaultM
                     width: '100%', background: 'var(--accent)', color: 'var(--accent-text)',
                     border: 'none', borderRadius: 6, padding: '7px 0',
                     fontSize: 13, fontWeight: 500, cursor: 'pointer',
-                    opacity: (!customDate || !customTime) ? 0.5 : 1,
+                    opacity: customUntilOk ? 1 : 0.5,
                   }}
                 >
                   {t('contextMenu.snooze.label')}

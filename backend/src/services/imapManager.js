@@ -86,6 +86,36 @@ async function raceTimeout(promise, ms, label) {
 const CONNECT_CONCURRENCY_PER_HOST = 3;
 const hostConnectSem = createKeyedSemaphore(CONNECT_CONCURRENCY_PER_HOST);
 
+// imapflow, on a server without the NAMESPACE capability, takes the mailbox name in the answer to
+// LIST "" "" as the personal namespace prefix, and then puts that prefix in front of every path it
+// lists or opens. RFC 3501 (6.3.8) has that name empty for an empty reference, but some servers
+// answer with a real mailbox: Northmail with its "Sent Items" (#846). Every folder became
+// "Sent Items/<folder>" there, opening one failed with "Mailbox doesn't exist", and sent mail was
+// not filed. A prefix a server does keep its mailboxes under (Courier-style "INBOX.", #427) stays:
+// the prefix is dropped only when the server's own LIST, read without it, shows mailboxes outside
+// it. Decided once per account per process; a server with NAMESPACE, or no prefix, costs nothing.
+// Never fails the connection: on an error the prefix is left as imapflow set it.
+const listPrefixVerdicts = new Map(); // accountId -> true (drop the prefix) | false (keep it)
+export async function dropBogusListPrefix(client, accountId, verdicts = listPrefixVerdicts) {
+  const ns = client?.namespace;
+  if (!ns?.prefix || client.capabilities?.has?.('NAMESPACE')) return false;
+  const prefix = ns.prefix;
+  let drop = verdicts.get(accountId);
+  if (drop === undefined) {
+    ns.prefix = '';
+    try {
+      const listed = await raceTimeout(client.list(), 15000, 'namespace prefix check');
+      drop = listed.some(mb => mb.path !== 'INBOX' && !String(mb.pathAsListed ?? mb.path).startsWith(prefix));
+      verdicts.set(accountId, drop);
+    } catch {
+      drop = false;
+    }
+    if (drop) console.warn(`IMAP: ignoring the namespace prefix "${prefix}" imapflow read from LIST "" "" (no NAMESPACE): the server lists its mailboxes outside it`);
+  }
+  ns.prefix = drop ? '' : prefix;
+  return drop;
+}
+
 // Connect a fresh ImapFlow client, with an IPv4 fallback for broken IPv6 (#382). autoSelectFamily
 // (set in makeClientCfg) already races the TCP connect and recovers when a family's TCP handshake
 // is dead or hangs — but it commits to whichever family wins the TCP race, so an IPv6 path that
@@ -141,6 +171,8 @@ export async function connectImapClient(account, resolved, cfgOpts, timeoutMs, l
     } finally {
       hostConnectSem.release(host);
     }
+    // After the slot is released: on the rare server it applies to, this lists every folder (#846).
+    await dropBogusListPrefix(client, account?.id);
     return client;
   };
   // Count a failure against the host only when it is the host's fault (a refusal, a TLS block),
@@ -2298,7 +2330,29 @@ async function handOutPooledClient(pool, client) {
   }
 }
 
+// Whether imapflow can no longer use this session: closed, logged out, or its socket gone.
+// Such a session normally leaves the pool through its 'close' event. #832 shows one that did
+// not: reconcile was handed the same dead session every hour for three days, and because it
+// catches each folder's error itself, withFreshClient never saw a throw to evict it on. So the
+// pool also checks for itself. Only explicit signals count, so a client that does not expose
+// these fields is taken as live. Exported for imapPool.test.js.
+export function isPooledClientDead(client) {
+  if (!client) return true;
+  if (client.usable === false || client.isClosed === true) return true;
+  if (client.states && client.state === client.states.LOGOUT) return true;
+  return client.socket?.destroyed === true;
+}
+
+// Takes dead sessions out of the pool and closes them, so they stop counting toward its cap.
+function pruneDeadPooledClients(pool) {
+  const dead = pool.clients.filter(c => !pool.inUse.has(c) && isPooledClientDead(c));
+  if (!dead.length) return;
+  pool.clients = pool.clients.filter(c => !dead.includes(c));
+  for (const c of dead) { try { c.close(); } catch { /* already closed */ } }
+}
+
 function drainWaiters(pool) {
+  pruneDeadPooledClients(pool);
   while (pool.waiters.length > 0) {
     const free = pool.clients.find(c => !pool.inUse.has(c));
     if (!free) break;
@@ -2342,7 +2396,8 @@ export async function acquirePooledClient(account, { background = false } = {}) 
   const pool = connectionPools.get(id);
   const poolCap = Math.min(POOL_SIZE, providerProfile(account).poolSize ?? POOL_SIZE);
 
-  // Find an idle client
+  // Find an idle client, never a dead one (#832)
+  pruneDeadPooledClients(pool);
   const idleClients = pool.clients.filter(c => !pool.inUse.has(c));
   const leaveForUser = background && idleClients.length === 1
     && pool.clients.length + pool.pending < poolCap && !poolSecondaryGate.isBlocked(id);
@@ -2559,6 +2614,13 @@ export async function withFreshClient(account, fn, { stallTimeout = true, backgr
     throw err;
   } finally {
     lease.end();
+    // Work that catches its own errors (reconcile's per-folder loop) returns normally from a
+    // session that died under it, so the catch above never evicts it. Check before it goes back
+    // idle: releasePooledClient closes a client that is no longer in the pool (#832).
+    if (isPooledClientDead(client)) {
+      const pool = connectionPools.get(account.id);
+      if (pool) pool.clients = pool.clients.filter(c => c !== client);
+    }
     releasePooledClient(account, client);
   }
 }
@@ -9042,6 +9104,9 @@ export class ImapManager {
               lock.release();
             }
           } catch (err) {
+            // The session itself is gone: every remaining folder would fail the same way. Throw,
+            // so withFreshClient evicts it and the next cycle gets a live one (#832).
+            if (isPooledClientDead(client)) throw err;
             // Folder may no longer exist on server or be temporarily inaccessible — skip it.
             console.warn(`Reconcile: could not open ${logAccount(account)}/${folder}: ${extractImapError(err)}`);
             continue;

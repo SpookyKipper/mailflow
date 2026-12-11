@@ -397,6 +397,8 @@
       "button": "Darse de baja",
       "done": "Dado de baja correctamente.",
       "error": "Error al darse de baja.",
+      "manual": "Se abrió la página de baja. Confírmala allí.",
+      "manualMailto": "Tu aplicación de correo abrió un mensaje de baja. Envíalo para terminar.",
       "moveToTrash": "Mover a la papelera"
     },
     "aiClassify": {
@@ -632,10 +634,17 @@
     "signOut": "Cerrar sesión",
     "signingOut": "Cerrando sesión…",
     "pinPlaceholder": "Introduce el PIN",
-    "wrongPin": "PIN incorrecto"
+    "wrongPin": "PIN incorrecto",
+    "composeLostTitle": "No se pudo restaurar tu mensaje",
+    "composeLostBody": "El mensaje que estabas escribiendo cuando MailFlow se bloqueó no se pudo volver a cargar. Borradores tiene la última copia guardada.",
+    "unlockRetry": "No se pudo conectar con MailFlow. Revisa tu conexión e inténtalo de nuevo."
   },
   "sidebar": {
     "allInboxes": "Todas las bandejas",
+    "allSent": "Todos los enviados",
+    "allDrafts": "Todos los borradores",
+    "allArchive": "Todo el archivo",
+    "unifiedViews": "Mostrar bandejas de entrada, enviados, borradores o archivo de todas las cuentas",
     "compose": "Redactar",
     "toggleSidebar": "Alternar barra lateral",
     "newFolder": "Nueva carpeta",
@@ -880,7 +889,7 @@
       "error": "No se pudo etiquetar el mensaje",
       "placeholder": "Copiar o etiquetar el mensaje seleccionado…"
     },
-    "placeholder": "Buscar acciones…",
+    "placeholder": "Buscar acciones y carpetas…",
     "noResults": "No se encontraron acciones",
     "hint": {
       "navigate": "navegar",
@@ -893,7 +902,8 @@
       "settings": "Abrir ajustes",
       "themes": "Abrir temas",
       "switchTheme": "Cambiar al tema {{theme}}",
-      "accountInbox": "{{name}} — Bandeja de entrada"
+      "accountInbox": "{{name}} — Bandeja de entrada",
+      "goToFolder": "Ir a {{folder}}"
     }
   },
   "shortcuts": {
@@ -1385,6 +1395,8 @@
       "swipeReplyDesc": "Abrir el compositor de respuesta",
       "swipeReplyAll": "Responder a todos",
       "swipeReplyAllDesc": "Abrir el compositor de respuesta a todos",
+      "swipeSnooze": "Posponer",
+      "swipeSnoozeDesc": "Elegir cuándo vuelve el mensaje",
       "swipeDisabled": "Desactivado",
       "swipeDisabledDesc": "Desactivar esta dirección de deslizamiento",
       "syncFrequency": "Frecuencia de sincronización de correo",
@@ -1434,6 +1446,9 @@
       "markReadDelayLabel": "Retraso",
       "markReadDelaySeconds": "{{count}} segundo",
       "markReadDelaySeconds_other": "{{count}} segundos",
+      "undoSend": "Deshacer envío",
+      "undoSendDesc": "Cuánto tiempo se puede deshacer un mensaje enviado. Desactivado lo envía directamente.",
+      "undoSendOff": "Desactivado",
       "hoverQuickActionsMode": "Acciones rápidas al pasar el ratón",
       "hoverQuickActionsOff": "Desactivado",
       "hoverQuickActionsOffDesc": "Mantener las acciones rápidas ocultas hasta usar el menú contextual o atajos.",
@@ -1486,7 +1501,15 @@
       "notSupported": "Las notificaciones push no son compatibles con este navegador.",
       "iosHint": "Para recibir notificaciones push en iOS, primero añade MailFlow a tu pantalla de inicio: pulsa el botón Compartir y luego «Añadir a la pantalla de inicio».",
       "notConfigured": "Las notificaciones push no están configuradas en este servidor. Añade claves VAPID al archivo .env para activarlas.",
-      "loading": "Procesando…"
+      "loading": "Procesando…",
+      "failed": {
+        "permission": "No se permitieron las notificaciones. Pulsa Activar de nuevo y elige Permitir, o permite las notificaciones para este sitio en la configuración del navegador.",
+        "brave": "Brave desactiva las notificaciones push por defecto. Abre brave://settings/privacy, activa el uso de los servicios de Google para la mensajería push, reinicia Brave y pulsa Activar de nuevo.",
+        "timeout": "El servicio push del navegador no respondió en 30 segundos. Puede que una VPN, un cortafuegos o una extensión de privacidad lo esté bloqueando.",
+        "service": "El servicio push del navegador rechazó la suscripción ({{detail}}). Puede que una VPN, un cortafuegos o una extensión de privacidad lo esté bloqueando. Reiniciar el navegador también puede ayudar.",
+        "server": "MailFlow no pudo configurar la suscripción ({{detail}}). Inténtalo de nuevo en un momento.",
+        "other": "No se pudieron activar las notificaciones push ({{detail}})."
+      }
     },
     "security": {
       "title": "Seguridad",
@@ -1589,7 +1612,27 @@
       "recoveryConfirmPassword": "Confirma el cambio con tu contraseña",
       "recoveryConfirmTotp": "Confirma el cambio con tu código de dos factores actual",
       "recoveryConfirmOidc": "Confirma primero el cambio con el inicio de sesión único. El botón te lleva al proveedor para volver a iniciar sesión y luego de vuelta aquí para guardar.",
-      "recoveryLoadFailed": "No se pudo cargar tu correo de recuperación. Recarga la página para cambiarlo."
+      "recoveryLoadFailed": "No se pudo cargar tu correo de recuperación. Recarga la página para cambiarlo.",
+      "password": {
+        "title": "Contraseña",
+        "description": "Cambiar la contraseña cierra tu sesión en todos los demás sitios. Los tokens de API y los proveedores de inicio de sesión único vinculados siguen funcionando: elimínalos si crees que otra persona conoce tu contraseña.",
+        "ssoOnly": "Inicias sesión con inicio de sesión único, así que no hay contraseña de MailFlow que cambiar.",
+        "current": "Contraseña actual",
+        "new": "Nueva contraseña",
+        "confirm": "Confirmar nueva contraseña",
+        "save": "Cambiar contraseña",
+        "saving": "Cambiando…",
+        "changed": "Contraseña cambiada. Se cerraron tus otras sesiones.",
+        "tooShort": "La nueva contraseña debe tener al menos 8 caracteres.",
+        "tooLong": "La nueva contraseña es demasiado larga (72 bytes como máximo).",
+        "mismatch": "Las nuevas contraseñas no coinciden.",
+        "wrongCurrent": "La contraseña actual no es correcta.",
+        "tooMany": "Demasiados intentos. Vuelve a intentarlo en unos minutos.",
+        "failed": "No se pudo cambiar la contraseña."
+      },
+      "eventAdminUserCreate": "Usuario añadido",
+      "eventPasswordChanged": "Contraseña cambiada",
+      "eventPasswordChangeFail": "Cambio de contraseña fallido"
     },
     "apiTokens": {
       "title": "Tokens de API",
@@ -1731,7 +1774,14 @@
       "usernameTaken": "Ese nombre de usuario ya está en uso.",
       "invalidEmail": "Esa dirección de correo no es válida.",
       "saveFailed": "No se pudo guardar: {{message}}",
-      "passwordNotSet": "Los demás cambios se guardaron, pero la contraseña no se estableció: {{message}}"
+      "passwordNotSet": "Los demás cambios se guardaron, pero la contraseña no se estableció: {{message}}",
+      "addUserTitle": "Añadir un usuario",
+      "addUserDescription": "Crea una cuenta con nombre de usuario y contraseña, sin invitación. La contraseña se puede cambiar en Ajustes > Seguridad.",
+      "addUserUsername": "Nombre de usuario",
+      "addUserPassword": "Contraseña (al menos 8 caracteres)",
+      "addUserButton": "Añadir usuario",
+      "addUserSaving": "Añadiendo…",
+      "addUserDone": "{{username}} añadido. Ya puede iniciar sesión."
     },
     "ai": {
       "title": "Asistente IA",
@@ -2167,6 +2217,10 @@
       "transferHelp": "Exporta todas las claves a un archivo e impórtalo en otro dispositivo; no hay que volver a escribir nada. Las claves privadas siguen protegidas por sus frases; tras importar, desbloquéalas aquí como siempre.",
       "exportPrivate": "Exportar clave privada",
       "exportPrivateHint": "Descarga la clave almacenada, todavía protegida por su frase — como un archivo .asc clásico."
+    },
+    "adminOnly": {
+      "badge": "Admin",
+      "hint": "Solo los administradores ven esto. Se aplica a todos en este servidor."
     }
   },
   "blockList": {
@@ -2610,5 +2664,9 @@
     "adminEnable": "Permitir webhooks de notificación a los usuarios",
     "origins": "Orígenes privados permitidos (uno por línea)",
     "originsHelp": "Introduce orígenes exactos con protocolo, host y puerto, sin ruta. Los destinos públicos requieren HTTPS. Los destinos privados permitidos pueden usar HTTP; las direcciones de bucle local, enlace local y reservadas siguen bloqueadas."
+  },
+  "downloads": {
+    "saved": "Guardado en Descargas",
+    "failed": "No se pudo descargar"
   }
 }

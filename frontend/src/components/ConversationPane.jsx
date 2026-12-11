@@ -12,6 +12,7 @@ import {
   newestConversationMessage,
 } from '../utils/conversation.js';
 import { archiveThread, deleteThread, spamThread, moveThread, snoozeThread, inAccount, otherAccountsDraft } from '../utils/threadActions.js';
+import { listFolderScope } from '../utils/roleViews.js';
 import { advanceSelectionAfterRemoval, adjacentRow, openAdjacentRow } from '../utils/listSelection.js';
 import { useSwipeBack } from '../hooks/useSwipeBack.js';
 import SwipePager from './SwipePager.jsx';
@@ -62,6 +63,7 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
   const withShortcut = useShortcutTitle();
   const addNotification = useStore(s => s.addNotification);
   const accounts = useStore(s => s.accounts);
+  const roleViewFolders = useStore(s => s.roleViewFolders);
   const selectedRow = useStore(s => {
     const pool = s.searchQuery?.trim() ? s.searchResults : s.messages;
     return pool.find(message => message.id === selectedMessageId)
@@ -244,8 +246,9 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
       // Archive, delete and move keep drafts and the rest apart, by the selected message (keepDraftsApart).
       anchorId: selectedMessageId,
       // Archive moves only the copies in the folder being viewed, as the list's archive does: the
-      // unified inbox is every account's INBOX, an account view is that account's folder.
-      folder: unified ? 'INBOX' : folder,
+      // unified inbox is every account's INBOX, an account view is that account's folder, and
+      // Sent, Drafts or Archive across accounts each account's own (utils/roleViews.js).
+      folder: unified ? listFolderScope({ selectedAccountId: null, selectedFolder: folder, roleViewFolders }) : folder,
       // Whose copies every action takes, Archive's included, as ReadingPane decides: in one
       // account's view the row's account even when the reader picked the other account's copy
       // under the row, and null in the unified inbox.
@@ -323,6 +326,7 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
     || newestConversationMessage(inAccount(messages, accountId));
   const headerContext = { message: headerMessage, account: accounts.find(account => account.id === headerMessage?.account_id) };
   const hasBackBar = isMobile || listFirst;
+  const threadSubject = newestConversationMessage(messages)?.subject;
   const mobileBackBar = hasBackBar && (
     <div style={{
       display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8,
@@ -347,7 +351,7 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
         fontSize: 14, fontWeight: 500, color: 'var(--text-primary)',
         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
       }}>
-        {newestConversationMessage(messages)?.subject || ''}
+        {threadSubject || ''}
       </div>
       {headerMessage && <PluginSlot name="message-header-meta" ctx={headerContext} />}
     </div>
@@ -410,6 +414,17 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
           <TrashIcon />
         </ActionBtn>
       </div>
+
+      {/* The phone's back bar already carries the subject. */}
+      {!hasBackBar && (
+        <h2 style={{
+          margin: 0, padding: '12px 16px', borderBottom: '1px solid var(--border-subtle)', flexShrink: 0,
+          fontSize: 17, fontWeight: 600, lineHeight: 1.3, fontFamily: 'var(--font-display)',
+          color: 'var(--text-primary)', overflowWrap: 'anywhere', background: 'var(--bg-primary)',
+        }}>
+          {threadSubject && threadSubject !== '(no subject)' ? threadSubject : t('message.noSubject')}
+        </h2>
+      )}
 
       {picker && (
         <ContextMenu
