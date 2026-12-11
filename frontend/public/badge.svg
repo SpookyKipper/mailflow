@@ -1,7 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" fill="none">
-  <mask id="crease">
-    <rect width="96" height="96" fill="white"/>
-    <polyline points="16,26 48,54 80,26" stroke="black" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-  </mask>
-  <rect x="12" y="22" width="72" height="52" rx="8" fill="#ffffff" mask="url(#crease)"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" fill="none" viewBox="0 0 96 96"><mask id="crease"><rect width="96" height="96" fill="#fff"/><polyline stroke="#000" stroke-linecap="round" stroke-linejoin="round" stroke-width="4.5" points="16 26 48 54 80 26"/></mask><rect width="72" height="52" x="12" y="22" fill="#fff" mask="url(#crease)" rx="8"/></svg>
