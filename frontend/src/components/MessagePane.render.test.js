@@ -1562,3 +1562,79 @@ describe('List first back bar', () => {
     assert.equal(backButton(), undefined);
   });
 });
+
+describe('an encrypted message shows the decrypt panel, then its content — never the no-content notice', () => {
+  const MSG_PGP = { ...MSG_A, id: 'pgp1', uid: 7, subject: 'Encrypted hello' };
+  const PASSPHRASE = 'pane test passphrase';
+  const memoryBackend = () => {
+    const map = new Map();
+    return {
+      get: async id => map.get(id),
+      put: async (id, value) => { map.set(id, value); },
+      delete: async id => { map.delete(id); },
+      scan: async prefix => [...map.entries()].filter(([k]) => k.startsWith(prefix)).map(([, v]) => v),
+    };
+  };
+  const until = async (check, what) => {
+    for (let i = 0; i < 80; i++) {
+      if (check()) return;
+      await React.act(async () => { await new Promise(r => setTimeout(r, 25)); });
+    }
+    assert.fail(`timed out waiting for ${what}; pane shows: ${document.body.textContent.slice(0, 400)}`);
+  };
+  const text = () => document.body.textContent;
+  let originalFetch;
+  let armoredPayload;
+
+  before(async () => {
+    const openpgp = await import('openpgp');
+    const { importPrivateKey, unlockKeys } = await import('../utils/pgp.js');
+    const { setPgpKeysBackendForTest } = await import('../utils/pgpKeys.js');
+    setPgpKeysBackendForTest(memoryBackend());
+    const key = (await openpgp.generateKey({
+      type: 'ecc', curve: 'curve25519', userIDs: [{ email: 'me@example.com', name: 'Me' }], format: 'armored',
+    })).privateKey;
+    await importPrivateKey(key, PASSPHRASE);
+    await unlockKeys(PASSPHRASE);
+    // A PGP/MIME payload: the decrypted octet-stream is a whole MIME mail with an HTML part.
+    const innerMime = [
+      'Content-Type: text/html; charset=utf-8',
+      '',
+      '<html><body><p>decrypted hello</p></body></html>',
+    ].join('\r\n');
+    armoredPayload = new TextEncoder().encode(await openpgp.encrypt({
+      message: await openpgp.createMessage({ text: innerMime }),
+      encryptionKeys: await openpgp.readKey({ armoredKey: key }).then(k => k.toPublic()),
+      format: 'armored',
+    }));
+
+    originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes('/messages/pgp1/body')) {
+        return { ok: true, status: 200, json: async () => ({ html: null, text: null, attachments: [{ filename: 'encrypted.asc', type: 'application/octet-stream', part: '2', size: armoredPayload.length }] }), text: async () => '' };
+      }
+      if (u.includes('/messages/pgp1/attachments/')) {
+        return new Response(armoredPayload, { status: 200 });
+      }
+      return originalFetch(url);
+    };
+  });
+
+  after(() => { globalThis.fetch = originalFetch; });
+
+  test('decrypt panel first, decrypted content after, and no no-content notice at any point', async () => {
+    useStore.getState().setMessages?.([MSG_A, MSG_B, MSG_PGP]);
+    useStore.getState().setSelectedMessage('pgp1');
+    await React.act(async () => { root.render(React.createElement(MessagePane)); });
+    await until(() => text().includes('message.pgp.title'), 'the decrypt panel');
+    assert.equal(text().includes('message.noContent'), false, 'no-content notice must stay hidden while the decrypt panel stands in');
+    // The key is already unlocked, so the panel decrypts on its own and the decrypted
+    // body replaces the panel — and the no-content notice must not come back: the raw
+    // body stays empty for a PGP/MIME message even though decryption delivered content.
+    await until(() => !text().includes('message.pgp.title'), 'the decryption');
+    assert.equal(text().includes('message.noContent'), false, 'no-content notice must not return once decrypted content is shown');
+    // The decrypted message carries the padlock notice above its content.
+    await until(() => text().includes('message.pgp.decryptedMime'), 'the decrypted padlock notice');
+  });
+});

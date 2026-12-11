@@ -448,7 +448,9 @@
       "failed": "Error al descifrar.",
       "lockedFirst": "Desbloquea tu clave en los ajustes para descifrar este mensaje.",
       "attachmentsTitle": "Adjuntos descifrados",
-      "download": "Descargar"
+      "download": "Descargar",
+      "decryptedInline": "Mensaje PGP/Inline — descifrado con tu clave.",
+      "decryptedMime": "Mensaje PGP/MIME — descifrado con tu clave."
     }
   },
   "messageList": {

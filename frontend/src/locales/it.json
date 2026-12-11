@@ -448,7 +448,9 @@
       "failed": "Decifratura non riuscita.",
       "lockedFirst": "Sblocca la chiave nelle impostazioni per decifrare questo messaggio.",
       "attachmentsTitle": "Allegati decifrati",
-      "download": "Scarica"
+      "download": "Scarica",
+      "decryptedInline": "Messaggio PGP/Inline — decifrato con la tua chiave.",
+      "decryptedMime": "Messaggio PGP/MIME — decifrato con la tua chiave."
     }
   },
   "messageList": {

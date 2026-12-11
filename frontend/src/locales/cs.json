@@ -655,7 +655,9 @@
       "failed": "Dešifrování se nezdařilo.",
       "lockedFirst": "Pro dešifrování této zprávy odemkněte klíč v nastavení.",
       "attachmentsTitle": "Dešifrované přílohy",
-      "download": "Stáhnout"
+      "download": "Stáhnout",
+      "decryptedInline": "Zpráva PGP/Inline — dešifrována vaším klíčem.",
+      "decryptedMime": "Zpráva PGP/MIME — dešifrována vaším klíčem."
     }
   },
   "compose": {

@@ -427,6 +427,20 @@ export default function ConversationMessageCard({ message, expanded, onToggle, o
           {pgpBody?.attachments?.length > 0 && (
             <PgpAttachmentList attachments={pgpBody.attachments} />
           )}
+          {/* Decrypted: the padlock notice above the content, as in the reading pane */}
+          {pgpBody && (
+            <div className="msg-notice" style={{
+              display: 'flex', alignItems: 'center', gap: 8,
+              marginBottom: 12, padding: '9px 14px',
+              fontSize: 12, color: 'var(--text-secondary)',
+            }}>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2" aria-hidden="true">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                <path d="M7 11V7a5 5 0 0110 0v4" />
+              </svg>
+              <span>{pgpDetection.kind === 'mime' ? t('message.pgp.decryptedMime') : t('message.pgp.decryptedInline')}</span>
+            </div>
+          )}
           {/* AI results pinned above the message, as in the reading pane (#204). */}
           {Object.keys(ai.results).length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, margin: '4px 0 12px' }}>

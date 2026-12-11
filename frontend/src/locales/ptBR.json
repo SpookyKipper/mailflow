@@ -448,7 +448,9 @@
       "failed": "Falha ao descriptografar.",
       "lockedFirst": "Desbloqueie sua chave nas configurações para descriptografar esta mensagem.",
       "attachmentsTitle": "Anexos descriptografados",
-      "download": "Baixar"
+      "download": "Baixar",
+      "decryptedInline": "Mensagem PGP/Inline — decifrada com sua chave.",
+      "decryptedMime": "Mensagem PGP/MIME — decifrada com sua chave."
     }
   },
   "messageList": {

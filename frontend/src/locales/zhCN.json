@@ -448,7 +448,9 @@
       "failed": "解密失败。",
       "lockedFirst": "请先在设置中解锁密钥，才能解密这封邮件。",
       "attachmentsTitle": "解密后的附件",
-      "download": "下载"
+      "download": "下载",
+      "decryptedInline": "PGP/Inline 邮件 — 已用你的密钥解密。",
+      "decryptedMime": "PGP/MIME 邮件 — 已用你的密钥解密。"
     }
   },
   "messageList": {
